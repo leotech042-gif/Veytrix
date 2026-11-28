@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { getMarketStatus } from "@/lib/market-data-api";
 import type { MarketDataStatus } from "@veytrix/shared";
@@ -22,14 +22,6 @@ const navItems = [
   { href: "/fundamentals", label: "News" },
   { href: "/settings", label: "Settings" },
   { href: "/faq", label: "FAQ" },
-] as const;
-
-const roomItems = [
-  { href: "/charts", label: "Chart", icon: "◫" },
-  { href: "/markets", label: "Markets", icon: "≋" },
-  { href: "/signals", label: "Signals", icon: "⌁" },
-  { href: "/fundamentals", label: "News & fundamentals", icon: "▤" },
-  { href: "/faq", label: "Help", icon: "?" },
 ] as const;
 
 const bottomNav = [
@@ -120,23 +112,11 @@ function connectionLabel(state: StatusState): string {
   return "Not set";
 }
 
-/** Glowing loader on every route change (+ offline) */
-function RouteGlowLoader() {
+/** Route feedback is confined to the selected room; the chart remains interactive. */
+function RoomRouteLoader() {
   const pathname = usePathname();
   const [visible, setVisible] = useState(false);
-  const [offline, setOffline] = useState(false);
   const first = useRef(true);
-
-  useEffect(() => {
-    const sync = () => setOffline(typeof navigator !== "undefined" && !navigator.onLine);
-    sync();
-    window.addEventListener("online", sync);
-    window.addEventListener("offline", sync);
-    return () => {
-      window.removeEventListener("online", sync);
-      window.removeEventListener("offline", sync);
-    };
-  }, []);
 
   useEffect(() => {
     if (first.current) {
@@ -144,80 +124,21 @@ function RouteGlowLoader() {
       return;
     }
     setVisible(true);
-    const t = window.setTimeout(() => setVisible(false), 700);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setVisible(false), 450);
+    return () => window.clearTimeout(timer);
   }, [pathname]);
 
-  if (!visible && !offline) return null;
-
-  return (
-    <VeytrixLoader
-      variant="fullscreen"
-      label={offline ? "No connection…" : "Loading…"}
-    />
-  );
-}
-
-function RoomDock({
-  pathname,
-  collapsed,
-  onTogglePanel,
-  onOpenRoom,
-}: {
-  pathname: string;
-  collapsed: boolean;
-  onTogglePanel: () => void;
-  onOpenRoom: () => void;
-}) {
-  return (
-    <aside className="vx-room-dock" aria-label="Chart rooms">
-      <button
-        type="button"
-        className="vx-room-dock-toggle"
-        onClick={onTogglePanel}
-        aria-label={collapsed ? "Expand room panel" : "Collapse room panel"}
-        aria-expanded={!collapsed}
-        title={collapsed ? "Expand panel" : "Collapse panel"}
-      >
-        {collapsed ? "‹" : "›"}
-      </button>
-      <div className="vx-room-dock-items">
-        {roomItems.map((item) => {
-          const active = pathname.startsWith(item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={onOpenRoom}
-              className={`vx-room-dock-item${active ? " active" : ""}`}
-              aria-label={item.label}
-              aria-current={active ? "page" : undefined}
-              title={item.label}
-            >
-              <span aria-hidden="true">{item.icon}</span>
-            </Link>
-          );
-        })}
-      </div>
-      <Link
-        href="/settings"
-        className="vx-room-dock-settings"
-        aria-label="Settings"
-        title="Settings · full screen"
-      >
-        <NavIcon name="settings" active={pathname.startsWith("/settings")} />
-      </Link>
-    </aside>
-  );
+  if (!visible) return null;
+  return <VeytrixLoader variant="overlay" label="Loading room…" />;
 }
 
 function ShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const connection = useMarketConnection();
   const hydrated = useHydrated();
   const feed = useMarketFeed();
-  const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [roomWidth, setRoomWidth] = useState(420);
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const visibleConnection: StatusState = hydrated ? connection : { kind: "checking" };
   const isConnected =
     visibleConnection.kind === "ready" &&
@@ -227,9 +148,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const isSettings = pathname.startsWith("/settings");
   const showSideRoom = !onChart && !isSettings;
 
-  useEffect(() => {
-    setPanelCollapsed(onChart || isSettings);
-  }, [pathname, onChart, isSettings]);
 
   if (pathname === "/login") {
     return <>{children}</>;
@@ -237,7 +155,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="app-shell vx-shell">
-      <RouteGlowLoader />
       <div className="workspace-main">
         <header className="topbar vx-topbar">
           <div className="vx-top-left">
@@ -273,7 +190,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         </header>
 
         <div
-          className={`vx-body${showSideRoom ? " with-room" : ""}${panelCollapsed && showSideRoom ? " room-collapsed" : ""}${isSettings ? " settings-fullscreen" : ""}`}
+          ref={workspaceRef}
+          className={`vx-body${showSideRoom ? " with-room" : ""}${isSettings ? " settings-fullscreen" : ""}`}
         >
           {showSideRoom ? (
             <div className="vx-chart-pane desktop-pane">
@@ -281,26 +199,47 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             </div>
           ) : null}
 
-          <main
-            className={`main-area vx-room-pane${onChart ? " is-chart" : ""}${isSettings ? " is-settings" : ""}`}
-          >
-            {children}
-          </main>
-
-          {!isSettings ? (
-            <RoomDock
-              pathname={pathname}
-              collapsed={panelCollapsed}
-              onTogglePanel={() => {
-                if (onChart) {
-                  router.push("/markets");
-                  return;
-                }
-                setPanelCollapsed((value) => !value);
+          {showSideRoom ? (
+            <div
+              className="vx-room-resizer"
+              role="separator"
+              aria-label="Resize chart and room panels"
+              aria-orientation="vertical"
+              aria-valuemin={280}
+              aria-valuemax={720}
+              aria-valuenow={roomWidth}
+              tabIndex={0}
+              onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId);
               }}
-              onOpenRoom={() => setPanelCollapsed(false)}
+              onPointerMove={(event) => {
+                if (event.buttons !== 1 || !workspaceRef.current) return;
+                const bounds = workspaceRef.current.getBoundingClientRect();
+                const nextWidth = Math.min(720, Math.max(280, bounds.right - event.clientX));
+                setRoomWidth(nextWidth);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                  event.preventDefault();
+                  setRoomWidth((width) =>
+                    Math.min(720, Math.max(280, width + (event.key === "ArrowLeft" ? 20 : -20))),
+                  );
+                }
+                if (event.key === "Home") setRoomWidth(280);
+                if (event.key === "End") setRoomWidth(720);
+              }}
+              onDoubleClick={() => setRoomWidth(420)}
+              title="Drag to resize · double-click to reset"
             />
           ) : null}
+
+          <main
+            className={`main-area vx-room-pane${onChart ? " is-chart" : ""}${isSettings ? " is-settings" : ""}`}
+            style={showSideRoom ? { width: roomWidth, flexBasis: roomWidth } : undefined}
+          >
+            {showSideRoom ? <RoomRouteLoader /> : null}
+            {children}
+          </main>
         </div>
 
         <nav className={`mobile-bottom-nav mt5-nav${isSettings ? " settings-hidden" : ""}`} aria-label="Primary">
