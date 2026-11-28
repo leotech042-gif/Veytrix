@@ -14,7 +14,7 @@
   display: none !important;
 }
 
- .vx-shell .workspace-main {
+.vx-shell .workspace-main {
   flex: 1;
   height: 100dvh;
   min-height: 0;
@@ -22,9 +22,6 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  height: 100dvh;
-  min-height: 0;
-  overflow: hidden;
 }
 
 /* —— Top bar —— */
