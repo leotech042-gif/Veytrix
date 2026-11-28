@@ -458,3 +458,77 @@
     display: flex !important;
   }
 }
+
+
+/* Mobile navigation and settings must remain reachable on every room route. */
+@media (max-width: 899px) {
+  .vx-shell .workspace-main {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .vx-body {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .vx-shell .main-area {
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-gutter: stable;
+  }
+
+  .vx-shell .main-area.is-settings {
+    padding: 12px 10px calc(92px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .vx-shell .main-area.is-settings .set-screen {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding-bottom: 12px;
+  }
+
+  .mobile-bottom-nav.mt5-nav {
+    position: fixed;
+    display: flex !important;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: none;
+    min-height: 64px;
+    height: calc(64px + env(safe-area-inset-bottom));
+    margin: 0;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    z-index: 100;
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .mt5-nav .mobile-bottom-item {
+    min-width: 0;
+    padding-inline: 1px;
+    white-space: nowrap;
+  }
+
+  .vx-shell .main-area.is-settings .set-card {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .vx-shell .main-area.is-settings .set-row {
+    min-width: 0;
+  }
+
+  .vx-shell .main-area.is-settings .segmented-control {
+    max-width: 100%;
+  }
+}
