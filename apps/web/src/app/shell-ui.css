@@ -532,3 +532,305 @@
     max-width: 100%;
   }
 }
+
+
+/* Fixed trading workspace: the viewport never scrolls; each pane owns its own content. */
+html:has(.vx-shell),
+body:has(.vx-shell) {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-shell.vx-shell {
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.vx-shell .workspace-main {
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+.vx-shell .vx-topbar {
+  flex: 0 0 auto;
+}
+
+.vx-shell .vx-body {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+@media (min-width: 900px) {
+  .vx-shell .vx-body.with-room {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .vx-shell .vx-chart-pane.desktop-pane {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    padding: 6px;
+    overflow: hidden;
+  }
+
+  .vx-shell .vx-chart-pane .trading-chart-panel {
+    display: flex;
+    flex: 1 1 0;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    max-height: 100%;
+    overflow: hidden;
+  }
+
+  .vx-shell .vx-room-pane {
+    flex: 0 0 auto;
+    min-width: 280px;
+    max-width: min(720px, 62vw);
+    min-height: 0;
+    height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding: 10px 12px 12px !important;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-screen {
+    width: 100%;
+    min-width: 0;
+    min-height: 100%;
+    height: auto;
+    margin: 0;
+    padding: 0 0 12px;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-top {
+    position: sticky;
+    top: -10px;
+    z-index: 5;
+    padding: 10px 0 8px;
+    background: var(--watch-bg);
+  }
+
+  .vx-shell .vx-room-pane .watchlist-search {
+    width: 100%;
+    min-width: 0;
+    height: 46px;
+    padding: 0 12px;
+    border-radius: 12px;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-search input {
+    min-width: 0;
+    width: 100%;
+    font-size: 14px;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-tabs {
+    max-width: 100%;
+    gap: 6px;
+    margin: 8px 0 0;
+    padding: 0 0 6px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-tab {
+    min-height: 34px;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-columns {
+    min-height: 32px;
+    padding: 0 8px;
+    font-size: 9px;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-row,
+  .vx-shell .vx-room-pane .watchlist-compact .watchlist-row {
+    grid-template-columns: minmax(0, 1fr) 38px minmax(76px, .55fr) 24px;
+    gap: 6px;
+    min-height: 66px;
+    padding: 8px 6px;
+  }
+
+  .vx-shell .vx-room-pane .watch-pair-mark,
+  .vx-shell .vx-room-pane .watchlist-compact .watch-pair-mark {
+    flex: 0 0 44px;
+  }
+
+  .vx-shell .vx-room-pane .watch-asset,
+  .vx-shell .vx-room-pane .watchlist-compact .watch-asset {
+    flex-basis: 25px;
+    width: 25px;
+    height: 25px;
+    font-size: 10px;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-instrument {
+    gap: 5px;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-instrument-copy strong {
+    font-size: 12px;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-instrument-copy > span {
+    font-size: 10px;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-spark,
+  .vx-shell .vx-room-pane .watchlist-compact .watchlist-spark {
+    width: 38px;
+    height: 22px;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-price > strong {
+    font-size: 12px;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-change {
+    min-width: 0;
+    padding: 2px 3px;
+    font-size: 9px;
+  }
+
+  .vx-shell .vx-room-pane .watchlist-favorite {
+    width: 24px;
+    font-size: 19px;
+  }
+
+  .vx-shell .main-area.is-chart {
+    flex: 1 1 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
+@media (max-width: 899px) {
+  .vx-shell .vx-body {
+    flex: 1 1 0;
+    height: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .vx-shell .main-area {
+    flex: 1 1 0;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 8px 10px calc(78px + env(safe-area-inset-bottom));
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .vx-shell .main-area.is-chart {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    padding: 6px 6px calc(74px + env(safe-area-inset-bottom));
+  }
+
+  .vx-shell .main-area.is-chart > .trading-chart-panel {
+    flex: 1 1 0;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watchlist-screen {
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0 0 12px;
+    overflow: visible;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watchlist-top {
+    padding: 4px 0 8px;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watchlist-search {
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watchlist-row {
+    grid-template-columns: minmax(0, 1fr) minmax(88px, .65fr) 24px;
+    gap: 6px;
+    min-height: 64px;
+    padding: 8px 6px;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watchlist-spark {
+    display: none;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watch-pair-mark {
+    flex: 0 0 44px;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watch-asset {
+    flex-basis: 25px;
+    width: 25px;
+    height: 25px;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watchlist-instrument {
+    gap: 5px;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watchlist-instrument-copy strong {
+    font-size: 12px;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watchlist-instrument-copy > span {
+    font-size: 10px;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watchlist-price > strong {
+    font-size: 12px;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watchlist-change {
+    min-width: 0;
+    font-size: 9px;
+  }
+
+  .vx-shell .main-area:not(.is-chart) .watchlist-favorite {
+    width: 22px;
+    font-size: 19px;
+  }
+}
