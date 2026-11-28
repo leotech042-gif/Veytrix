@@ -138,6 +138,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const hydrated = useHydrated();
   const feed = useMarketFeed();
   const [roomWidth, setRoomWidth] = useState(420);
+  const [roomOpen, setRoomOpen] = useState(true);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const visibleConnection: StatusState = hydrated ? connection : { kind: "checking" };
   const isConnected =
@@ -147,6 +148,11 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const onChart = pathname.startsWith("/charts");
   const isSettings = pathname.startsWith("/settings");
   const showSideRoom = !onChart && !isSettings;
+  const roomVisible = showSideRoom && roomOpen;
+
+  useEffect(() => {
+    setRoomOpen(!onChart && !isSettings);
+  }, [pathname, onChart, isSettings]);
 
 
   if (pathname === "/login") {
@@ -178,6 +184,13 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                     href={item.href}
                     className={`vx-top-link${active ? " active" : ""}`}
                     aria-current={active ? "page" : undefined}
+                    aria-expanded={showSideRoom && active ? roomOpen : undefined}
+                    onClick={(event) => {
+                      if (active && showSideRoom) {
+                        event.preventDefault();
+                        setRoomOpen((open) => !open);
+                      }
+                    }}
                   >
                     {item.label}
                   </Link>
@@ -199,7 +212,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             </div>
           ) : null}
 
-          {showSideRoom ? (
+          {roomVisible ? (
             <div
               className="vx-room-resizer"
               role="separator"
@@ -235,9 +248,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 
           <main
             className={`main-area vx-room-pane${onChart ? " is-chart" : ""}${isSettings ? " is-settings" : ""}`}
-            style={showSideRoom ? { width: roomWidth, flexBasis: roomWidth } : undefined}
+            style={roomVisible ? { width: roomWidth, flexBasis: roomWidth } : undefined}
+            hidden={showSideRoom && !roomOpen}
           >
-            {showSideRoom ? <RoomRouteLoader /> : null}
+            {roomVisible ? <RoomRouteLoader /> : null}
             {children}
           </main>
         </div>
