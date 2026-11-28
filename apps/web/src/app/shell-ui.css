@@ -1018,3 +1018,10 @@ body:has(.vx-shell) {
   .vx-shell .watchlist-search { width:100% !important; max-width:100% !important; }
   .vx-shell .watchlist-tabs { width:100% !important; max-width:100% !important; overflow-x:auto !important; flex-wrap:nowrap !important; }
 }
+
+@media (max-width:899px) {
+  /* Keep the fixed mobile navigation outside the chart's usable drawing area. */
+  .vx-shell .main-area.is-chart {
+    padding:0 0 calc(64px + env(safe-area-inset-bottom)) !important;
+  }
+}
