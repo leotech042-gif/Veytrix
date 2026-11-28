@@ -422,3 +422,120 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .watchlist-compact .watchlist-favorite { width: 24px; font-size: 22px; }
 .watchlist-compact .watchlist-data-note,
 .watchlist-compact .watchlist-footer { display: none; }
+
+
+/* Mobile market list: prevent clipped quote columns and keep horizontal filters discoverable. */
+@media (max-width: 520px) {
+  .watchlist-screen {
+    width: calc(100% + 20px);
+    min-height: 0;
+    margin: -10px -10px 0;
+    padding: 10px 0 18px;
+    overflow: visible;
+  }
+
+  .watchlist-top {
+    padding: 0 10px 10px;
+  }
+
+  .watchlist-search {
+    height: 48px;
+    gap: 9px;
+    padding: 0 12px;
+    border-radius: 13px;
+  }
+
+  .watchlist-search > span:first-child {
+    font-size: 22px;
+  }
+
+  .watchlist-search input {
+    font-size: 14px;
+  }
+
+  .watchlist-tabs {
+    gap: 7px;
+    margin: 10px -10px 0;
+    padding: 0 10px 7px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .watchlist-tabs::-webkit-scrollbar {
+    display: block;
+    height: 3px;
+  }
+
+  .watchlist-tabs::-webkit-scrollbar-thumb {
+    background: var(--muted);
+    border-radius: 99px;
+  }
+
+  .watchlist-tab {
+    min-height: 36px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+
+  .watchlist-columns {
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 9px;
+    letter-spacing: .65px;
+  }
+
+  .watchlist-row {
+    grid-template-columns: minmax(0, 1fr) 42px minmax(68px, .55fr) 24px;
+    gap: 5px;
+    min-height: 70px;
+    padding: 9px 8px;
+  }
+
+  .watch-pair-mark {
+    flex: 0 0 51px;
+  }
+
+  .watch-asset {
+    flex-basis: 28px;
+    width: 28px;
+    height: 28px;
+    font-size: 10px;
+  }
+
+  .watch-asset + .watch-asset {
+    margin-left: -8px;
+  }
+
+  .watchlist-instrument {
+    gap: 5px;
+  }
+
+  .watchlist-instrument-copy strong {
+    font-size: 12px;
+  }
+
+  .watchlist-instrument-copy > span {
+    font-size: 10px;
+  }
+
+  .watchlist-spark {
+    width: 42px;
+    height: 24px;
+  }
+
+  .watchlist-price > strong {
+    font-size: 12px;
+  }
+
+  .watchlist-change {
+    min-width: 0;
+    padding: 3px 4px;
+    font-size: 9px;
+  }
+
+  .watchlist-favorite {
+    width: 24px;
+    font-size: 21px;
+  }
+}
