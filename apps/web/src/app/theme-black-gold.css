@@ -454,3 +454,82 @@ body {
   font-size: 11px;
   color: var(--muted);
 }
+
+
+/* Signals room: full-width controls that stay inside the resizable panel. */
+.sig-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.sig-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.sig-toolbar input {
+  display: block;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  outline: none;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 14px;
+}
+
+.sig-toolbar input:focus,
+.sig-scan-row input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.sig-toolbar .secondary-button {
+  flex: 0 0 auto;
+  min-height: 42px;
+  white-space: nowrap;
+}
+
+.sig-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sig-scan-row {
+  width: 100%;
+  min-width: 0;
+}
+
+.sig-scan-row input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  outline: none;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 14px;
+}
+
+@media (min-width: 900px) {
+  .sig-screen > .vx-sig-card {
+    display: block;
+    width: 100%;
+    margin: 0 0 12px;
+  }
+}
