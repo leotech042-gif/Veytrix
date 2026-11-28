@@ -256,7 +256,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           </main>
         </div>
 
-        <nav className={`mobile-bottom-nav mt5-nav${isSettings ? " settings-hidden" : ""}`} aria-label="Primary">
+        <nav className="mobile-bottom-nav mt5-nav" aria-label="Primary">
           {bottomNav.map((item) => {
             const active = pathname.startsWith(item.href);
             const isChart = item.href === "/charts";
