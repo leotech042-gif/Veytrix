@@ -340,10 +340,6 @@
   .vx-room-resizer {
     display: none;
   }
-
-  .mobile-bottom-nav.settings-hidden {
-    display: none !important;
-  }
 }
 
 
@@ -366,5 +362,99 @@
 
   .vx-room-pane .news-screen {
     max-width: none;
+  }
+}
+
+
+/* Mobile workspace: keep each room inside the viewport and navigation reachable. */
+@media (max-width: 899px) {
+  .vx-shell .workspace-main {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .vx-topbar {
+    min-height: 52px;
+    padding: 6px 12px;
+  }
+
+  .vx-body {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .vx-shell .main-area {
+    min-height: 0;
+    padding: 10px 10px calc(14px + env(safe-area-inset-bottom));
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .vx-shell .main-area.is-settings {
+    padding: 10px 10px calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .set-screen {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding-bottom: 12px;
+  }
+
+  .set-group-title {
+    margin-top: 14px;
+  }
+
+  .set-row {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 9px;
+    padding: 12px;
+  }
+
+  .set-body {
+    flex: 1 1 calc(100% - 56px);
+  }
+
+  .set-row > .toggle,
+  .set-row > .badge-status {
+    margin-left: auto;
+  }
+
+  .set-row > .segmented-control {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    margin-left: 45px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .set-row > .segmented-control button {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 10px;
+    white-space: nowrap;
+  }
+
+  .set-risk-pills {
+    padding-left: 57px;
+  }
+
+  .mobile-bottom-nav.mt5-nav {
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: none;
+    display: flex;
+    padding-bottom: max(4px, env(safe-area-inset-bottom));
+  }
+
+  .mobile-bottom-nav.settings-hidden {
+    display: flex !important;
   }
 }
