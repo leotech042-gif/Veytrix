@@ -569,6 +569,7 @@ export function MarketWatch({
         </div>
       ) : null}
 
+      <div className="watchlist-rows" aria-label="Market quotes">
       {currentRows.map((instrument) => {
         const symbol = instrument.symbol.toUpperCase();
         const quote = quoteBySymbol.get(symbol);
@@ -631,6 +632,7 @@ export function MarketWatch({
           </div>
         );
       })}
+      </div>
 
       {feed.status?.state === "connected" && feed.quotes.length > 0 ? (
         <p className="watchlist-data-note">
