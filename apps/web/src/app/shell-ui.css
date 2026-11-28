@@ -121,10 +121,43 @@
   }
 
   .vx-room-pane {
-    flex: 0 0 min(420px, 38vw);
-    max-width: 480px;
+    flex: 0 0 auto;
+    min-width: 280px;
+    max-width: 720px;
     overflow-y: auto;
     padding: 12px 14px 16px !important;
+    position: relative;
+  }
+
+  .vx-room-resizer {
+    position: relative;
+    z-index: 8;
+    flex: 0 0 8px;
+    width: 8px;
+    margin: 0 -4px;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    outline: none;
+  }
+
+  .vx-room-resizer::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 2px;
+    border-radius: 2px;
+    background: transparent;
+    transition: background .15s ease, box-shadow .15s ease;
+  }
+
+  .vx-room-resizer:hover::after,
+  .vx-room-resizer:focus-visible::after,
+  .vx-room-resizer:active::after {
+    background: var(--accent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 45%, transparent);
   }
 
   .vx-room-pane.is-chart {
@@ -228,128 +261,25 @@
 }
 
 
-/* TradingView-style right room dock. The room content stays inside the chart workspace. */
-.vx-room-dock {
-  display: none;
-  flex: 0 0 52px;
-  min-width: 52px;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 5px;
-  border-left: 1px solid var(--border-subtle);
-  background: var(--bg-elevated);
-  z-index: 5;
-}
-
-.vx-room-dock-toggle,
-.vx-room-dock-item,
-.vx-room-dock-settings {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  color: var(--text-secondary);
-  background: transparent;
-  text-decoration: none;
-  cursor: pointer;
-  transition: color .16s ease, background .16s ease, border-color .16s ease;
-}
-
-.vx-room-dock-toggle {
-  border-color: var(--border-subtle);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 23px;
-  line-height: 1;
-}
-
-.vx-room-dock-items {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  width: 100%;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-
-.vx-room-dock-items::-webkit-scrollbar {
-  display: none;
-}
-
-.vx-room-dock-item {
-  font-size: 19px;
-  font-weight: 650;
-  letter-spacing: -.8px;
-}
-
-.vx-room-dock-item:hover,
-.vx-room-dock-settings:hover,
-.vx-room-dock-toggle:hover {
-  color: var(--text);
-  background: var(--surface-hover);
-}
-
-.vx-room-dock-item.active {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-}
-
-.vx-room-dock-settings {
-  border-top: 1px solid var(--border-subtle);
-  border-radius: 0;
-  width: 100%;
-  padding-top: 8px;
-  height: 46px;
-  flex-basis: 46px;
-}
-
 @media (min-width: 900px) {
   .vx-room-dock {
     display: flex;
   }
 
   .vx-body.with-room .vx-room-pane {
-    flex: 0 0 min(420px, 38vw);
-    width: min(420px, 38vw);
-    max-width: 480px;
+    flex-grow: 0;
+    flex-shrink: 0;
     min-width: 280px;
+    max-width: 720px;
     overflow-y: auto;
     opacity: 1;
-    transition:
-      flex-basis .22s ease,
-      width .22s ease,
-      min-width .22s ease,
-      max-width .22s ease,
-      padding .22s ease,
-      opacity .16s ease;
+    position: relative;
+    transition: flex-basis .08s ease-out;
   }
 
   .vx-body.with-room .vx-chart-pane.desktop-pane {
-    flex: 1;
+    flex: 1 1 auto;
     min-width: 0;
-  }
-
-  .vx-body.room-collapsed .vx-chart-pane.desktop-pane {
-    flex: 1;
-  }
-
-  .vx-body.room-collapsed .vx-room-pane {
-    flex: 0 0 0;
-    width: 0;
-    min-width: 0;
-    max-width: 0;
-    padding-left: 0 !important;
-    padding-right: 0 !important;
-    overflow: hidden;
-    opacity: 0;
-    pointer-events: none;
   }
 
   .vx-body.settings-fullscreen {
@@ -369,8 +299,8 @@
 }
 
 @media (max-width: 899px) {
-  .vx-room-dock {
-    display: none !important;
+  .vx-room-resizer {
+    display: none;
   }
 
   .mobile-bottom-nav.settings-hidden {
