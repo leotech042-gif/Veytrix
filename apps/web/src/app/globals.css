@@ -539,3 +539,167 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
     font-size: 21px;
   }
 }
+
+
+/* Final narrow-screen pass: keep market search and quote data readable. */
+@media (max-width: 520px) {
+  .watchlist-screen {
+    width: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 0 0 14px;
+    overflow: visible;
+  }
+
+  .watchlist-top {
+    width: 100%;
+    min-width: 0;
+    padding: 0 0 10px;
+  }
+
+  .watchlist-search {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    height: 46px;
+    gap: 8px;
+    padding: 0 11px;
+    border-radius: 12px;
+  }
+
+  .watchlist-search input {
+    display: block;
+    flex: 1 1 0;
+    width: 100%;
+    min-width: 0;
+    font-size: 14px;
+  }
+
+  .watchlist-tabs {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 8px;
+    margin: 10px 0 0;
+    padding: 0 0 9px;
+    scrollbar-width: auto;
+    scrollbar-color: var(--muted) var(--surface-raised);
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x;
+  }
+
+  .watchlist-tabs::-webkit-scrollbar {
+    display: block;
+    height: 5px;
+  }
+
+  .watchlist-tabs::-webkit-scrollbar-track {
+    background: var(--surface-raised);
+    border-radius: 99px;
+  }
+
+  .watchlist-tabs::-webkit-scrollbar-thumb {
+    background: var(--muted);
+    border-radius: 99px;
+  }
+
+  .watchlist-tab {
+    flex: 0 0 auto;
+    min-height: 35px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+
+  .watchlist-columns {
+    min-height: 32px;
+    padding: 0 8px;
+  }
+
+  .watchlist-row {
+    grid-template-columns: minmax(0, 1fr) minmax(88px, .72fr) 26px;
+    gap: 7px;
+    min-height: 66px;
+    padding: 8px;
+  }
+
+  .watchlist-spark {
+    display: none;
+  }
+
+  .watch-pair-mark {
+    flex: 0 0 48px;
+  }
+
+  .watch-asset {
+    flex-basis: 27px;
+    width: 27px;
+    height: 27px;
+  }
+
+  .watchlist-instrument {
+    min-width: 0;
+    gap: 5px;
+  }
+
+  .watchlist-instrument-copy {
+    min-width: 0;
+  }
+
+  .watchlist-instrument-copy strong {
+    font-size: 12px;
+  }
+
+  .watchlist-instrument-copy > span {
+    font-size: 10px;
+  }
+
+  .watchlist-price {
+    min-width: 0;
+    gap: 3px;
+  }
+
+  .watchlist-price > strong {
+    max-width: 100%;
+    font-size: 12px;
+  }
+
+  .watchlist-change {
+    min-width: 0;
+    padding: 2px 4px;
+    font-size: 9px;
+  }
+
+  .watchlist-favorite {
+    width: 26px;
+    font-size: 21px;
+  }
+}
+
+@media (max-width: 360px) {
+  .watchlist-row {
+    grid-template-columns: minmax(0, 1fr) minmax(78px, .68fr) 24px;
+    gap: 5px;
+    padding: 7px 6px;
+  }
+
+  .watch-pair-mark {
+    flex-basis: 42px;
+  }
+
+  .watch-asset {
+    flex-basis: 24px;
+    width: 24px;
+    height: 24px;
+  }
+
+  .watchlist-instrument {
+    gap: 3px;
+  }
+
+  .watchlist-price > strong {
+    font-size: 11px;
+  }
+}
