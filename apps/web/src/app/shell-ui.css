@@ -834,3 +834,135 @@ body:has(.vx-shell) {
     font-size: 19px;
   }
 }
+
+
+/* Final viewport-fit correction: remove inherited page gutters and max-widths. */
+.vx-shell,
+.vx-shell .workspace-main,
+.vx-shell .vx-body,
+.vx-shell .main-area {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.vx-shell .workspace-main,
+.vx-shell .vx-body {
+  width: 100%;
+  max-width: none;
+}
+.vx-shell .main-area.is-chart {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  padding: 0 !important;
+}
+.vx-shell .main-area.is-chart > .trading-chart-panel {
+  width: 100%;
+  max-width: none !important;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  margin: 0;
+}
+.vx-shell .main-area:not(.is-chart) {
+  width: 100%;
+  max-width: none;
+}
+.vx-shell .main-area:not(.is-chart) > .watchlist-screen,
+.vx-shell .vx-room-pane .watchlist-screen {
+  width: 100%;
+  max-width: none !important;
+  min-width: 0;
+  margin: 0;
+}
+.vx-shell .watchlist-search,
+.vx-shell .watchlist-search input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.vx-shell .watchlist-tabs {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  -webkit-overflow-scrolling: touch;
+}
+.vx-shell .watchlist-row {
+  min-width: 0;
+  width: 100%;
+}
+@media (max-width: 899px) {
+  .app-shell.vx-shell,
+  .vx-shell .workspace-main {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+  }
+  .vx-shell .main-area:not(.is-chart) {
+    padding: 4px 8px calc(76px + env(safe-area-inset-bottom)) !important;
+  }
+  .vx-shell .main-area:not(.is-chart) .watchlist-screen {
+    width: 100%;
+    max-width: none !important;
+    min-width: 0;
+    padding: 0;
+  }
+  .vx-shell .main-area:not(.is-chart) .watchlist-top {
+    width: 100%;
+    padding: 0 0 8px;
+  }
+  .vx-shell .main-area:not(.is-chart) .watchlist-search {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    margin: 0;
+  }
+  .vx-shell .main-area:not(.is-chart) .watchlist-tabs {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding-bottom: 6px;
+  }
+  .vx-shell .main-area:not(.is-chart) .watchlist-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .vx-shell .main-area:not(.is-chart) .watchlist-columns,
+  .vx-shell .main-area:not(.is-chart) .watchlist-row {
+    width: 100%;
+    min-width: 0;
+  }
+  .vx-shell .main-area.is-chart {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    height: 100%;
+    padding: 0 !important;
+  }
+  .vx-shell .main-area.is-chart > .trading-chart-panel {
+    width: 100%;
+    max-width: none !important;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    padding: 4px !important;
+  }
+  .vx-shell .main-area.is-chart .chart-canvas-wrap,
+  .vx-shell .main-area.is-chart .chart-alien-canvas,
+  .vx-shell .main-area.is-chart .chart-canvas,
+  .vx-shell .main-area.is-chart .tradingview-widget-container__widget,
+  .vx-shell .main-area.is-chart iframe {
+    width: 100% !important;
+    min-width: 0;
+    min-height: 0 !important;
+    height: 100% !important;
+  }
+}
