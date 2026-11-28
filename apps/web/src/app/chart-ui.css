@@ -206,3 +206,94 @@
     min-height: 360px;
   }
 }
+
+
+/* The chart is a flex child of the fixed workspace, never a viewport-height block. */
+.vx-shell .trading-chart-panel.chart-alien {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  max-width: none !important;
+  max-height: 100%;
+  padding: 6px;
+  overflow: hidden;
+}
+
+.vx-shell .trading-chart-panel .chart-canvas-wrap,
+.vx-shell .trading-chart-panel .chart-alien-canvas {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0 !important;
+  height: 0;
+  overflow: hidden;
+}
+
+.vx-shell .trading-chart-panel .chart-canvas {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0 !important;
+  height: 100% !important;
+  overflow: hidden;
+}
+
+.vx-shell .trading-chart-panel .tradingview-widget-container__widget,
+.vx-shell .trading-chart-panel .tradingview-widget-container,
+.vx-shell .trading-chart-panel iframe {
+  display: block;
+  width: 100% !important;
+  min-width: 0;
+  min-height: 0 !important;
+  height: 100% !important;
+}
+
+.vx-shell .trading-chart-panel .chart-bottom-bar {
+  flex: 0 0 auto;
+  min-width: 0;
+  margin-top: 6px;
+  padding: 7px;
+  gap: 6px;
+  border-radius: 12px;
+}
+
+@media (max-width: 899px) {
+  .vx-shell .trading-chart-panel.chart-alien {
+    padding: 4px;
+  }
+
+  .vx-shell .trading-chart-panel .chart-alien-canvas {
+    border-radius: 10px;
+  }
+
+  .vx-shell .trading-chart-panel .chart-bottom-bar-compact {
+    flex-wrap: nowrap;
+    gap: 5px;
+    padding: 6px;
+  }
+
+  .vx-shell .trading-chart-panel .chart-pair-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 9px;
+    font-size: 12px;
+  }
+
+  .vx-shell .trading-chart-panel .chart-tf-pill {
+    flex: 0 0 auto;
+    padding: 7px 9px;
+    font-size: 11px;
+  }
+
+  .vx-shell .trading-chart-panel .chart-icon-btn {
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+  }
+}
