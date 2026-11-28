@@ -703,3 +703,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
     font-size: 11px;
   }
 }
+
+/* Veytrix final viewport reset: never inherit the old 480px demo width. */
+html, body { width:100%; min-width:0; height:100%; overflow-x:hidden; }
+body { min-height:100dvh; }
+.app-shell.vx-shell {
+  width:100% !important; max-width:none !important; min-width:0 !important;
+  min-height:100dvh !important; height:100dvh !important;
+  margin:0 !important; overflow:hidden;
+}
