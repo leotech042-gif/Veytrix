@@ -297,3 +297,44 @@
     height: 32px;
   }
 }
+
+
+/* Keep the embedded chart fitted to its parent at every viewport size. */
+.vx-shell .trading-chart-panel.chart-alien,
+.vx-shell .trading-chart-panel.chart-alien.compact {
+  width: 100%;
+  max-width: none !important;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+.vx-shell .trading-chart-panel .chart-canvas-wrap,
+.vx-shell .trading-chart-panel .chart-alien-canvas {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0 !important;
+  height: 0;
+  overflow: hidden;
+}
+.vx-shell .trading-chart-panel .chart-canvas,
+.vx-shell .trading-chart-panel .tradingview-widget-container__widget,
+.vx-shell .trading-chart-panel .tradingview-widget-container,
+.vx-shell .trading-chart-panel iframe {
+  width: 100% !important;
+  min-width: 0;
+  min-height: 0 !important;
+  height: 100% !important;
+}
+@media (max-width: 899px) {
+  .vx-shell .main-area.is-chart .trading-chart-panel.chart-alien {
+    flex: 1 1 0;
+    padding: 4px !important;
+  }
+  .vx-shell .main-area.is-chart .chart-bottom-bar {
+    flex: 0 0 auto;
+    margin: 4px 0 0;
+  }
+}
