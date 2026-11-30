@@ -529,3 +529,57 @@ body {
   .vx-shell .watchlist-price > strong { font-size: 11px; }
   .vx-shell .watchlist-favorite { width: 24px; }
 }
+
+/* Settings controls reflow under their labels on narrow screens. */
+@media (max-width: 899px) {
+  .vx-shell .set-screen,
+  .vx-shell .set-card {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .vx-shell .set-screen { padding-bottom: 12px; }
+  .vx-shell .set-group-title { margin-top: 14px; }
+
+  .vx-shell .set-row {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 9px;
+    padding: 12px;
+  }
+
+  .vx-shell .set-body {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .vx-shell .set-row > .toggle,
+  .vx-shell .set-row > .badge-status {
+    margin-left: auto;
+  }
+
+  .vx-shell .set-row > .segmented-control {
+    display: flex;
+    flex: 1 1 calc(100% - 45px);
+    flex-wrap: wrap;
+    width: auto;
+    min-width: 0;
+    margin-left: 45px;
+    gap: 6px;
+  }
+
+  .vx-shell .set-row > .segmented-control button {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 10px;
+    white-space: nowrap;
+  }
+
+  .vx-shell .set-risk-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0 12px 12px 57px;
+  }
+}
