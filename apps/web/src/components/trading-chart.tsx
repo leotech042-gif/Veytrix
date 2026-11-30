@@ -64,7 +64,6 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
   const [tool, setTool] = useState<DrawingTool>("cursor");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [drawingsReady, setDrawingsReady] = useState(false);
-  const drawingsKey = `veytrix:chart-drawings:v1:${symbol}:${timeframe}`;
   const loadedDrawingsKey = useRef("");
   const [draft, setDraft] = useState<Drawing | null>(null);
   const [showSma, setShowSma] = useState(false);
@@ -72,6 +71,7 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
   const [fullScreen, setFullScreen] = useState(false);
 
   const symbol = selectedInstrument || initialInstrument || list[0]?.symbol || "";
+  const drawingsKey = `veytrix:chart-drawings:v1:${symbol}:${timeframe}`;
   const instrument = list.find((item) => item.symbol === symbol) ?? instruments.find((item) => item.symbol === symbol);
   const background = preferences.chartBackground || "#101722";
   const bullish = preferences.bullishColor || "#16c784";
