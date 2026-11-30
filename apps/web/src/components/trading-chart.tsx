@@ -1,228 +1,108 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { ChartTimeframe, MarketInstrument } from "@veytrix/shared";
-import { usePreferences } from "./theme-provider";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ChartTimeframe, MarketCandle, MarketInstrument, TradingSignal } from "@veytrix/shared";
+import { getMarketHistory, getSignals } from "@/lib/market-data-api";
 import { useMarketFavorites } from "./market-watch";
+import { usePreferences } from "./theme-provider";
 import { VeytrixLoader } from "./veytrix-loader";
 
-const timeframes: ChartTimeframe[] = [
-  "M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1",
-];
-
-const tradingViewIntervals: Record<ChartTimeframe, string> = {
-  M1: "1",
-  M3: "3",
-  M5: "5",
-  M15: "15",
-  M30: "30",
-  H1: "60",
-  H4: "240",
-  D1: "D",
-  W1: "W",
-};
-
-const tradingViewAliases: Record<string, string> = {
-  AUS200: "TVC:AU200",
-  BTCUSD: "BINANCE:BTCUSDT",
-  ETHUSD: "BINANCE:ETHUSDT",
-  GER40: "FOREXCOM:GER40",
-  HK50: "TVC:HSI",
-  JP225: "FOREXCOM:JPN225",
-  UK100: "FOREXCOM:UKXGBP",
-  US100: "FOREXCOM:NSXUSD",
-  US30: "FOREXCOM:DJI",
-  US500: "FOREXCOM:SPXUSD",
-  XAGUSD: "OANDA:XAGUSD",
-  XAUUSD: "OANDA:XAUUSD",
-  XPDUSD: "OANDA:XPDUSD",
-  XPTUSD: "OANDA:XPTUSD",
-};
-
-const PAIR_FLAGS: Record<string, string> = {
-  EUR: "🇪🇺",
-  GBP: "🇬🇧",
-  USD: "🇺🇸",
-  JPY: "🇯🇵",
-  AUD: "🇦🇺",
-  CAD: "🇨🇦",
-  CHF: "🇨🇭",
-  NZD: "🇳🇿",
-  XAU: "🥇",
-  XAG: "🥈",
-  BTC: "₿",
-  ETH: "Ξ",
-};
+type DrawingTool = "cursor" | "trend" | "horizontal" | "rectangle" | "fib";
+type Drawing = { id: number; tool: Exclude<DrawingTool, "cursor">; x1: number; y1: number; x2: number; y2: number };
+const WIDTH = 1000;
+const HEIGHT = 560;
+const PAD = { left: 18, right: 86, top: 38, bottom: 38 };
+const timeframes: ChartTimeframe[] = ["M1", "M3", "M5", "M15", "M30", "H1", "H4", "D1", "W1"];
 
 function pairFlags(symbol: string): string {
   const s = symbol.toUpperCase().replace(/[^A-Z]/g, "");
-  if (s.startsWith("XAU")) return "🥇🇺🇸";
-  if (s.startsWith("XAG")) return "🥈🇺🇸";
+  if (s.startsWith("XAU")) return "🥇";
+  if (s.startsWith("XAG")) return "🥈";
   if (s.startsWith("BTC")) return "₿";
-  if (s.startsWith("ETH")) return "Ξ";
-  return `${PAIR_FLAGS[s.slice(0, 3)] ?? ""}${PAIR_FLAGS[s.slice(3, 6)] ?? ""}`;
+  return "";
 }
 
-function toTradingViewSymbol(instrument?: MarketInstrument): string {
-  if (!instrument) return "";
-  const symbol = instrument.symbol.trim().toUpperCase();
-  if (symbol.includes(":")) return symbol;
-  if (tradingViewAliases[symbol]) return tradingViewAliases[symbol];
-  const normalized = symbol.replace(/[\s/]/g, "");
-  if (instrument.category === "forex") return `FX:${normalized}`;
-  if (instrument.category === "metals") return `OANDA:${normalized}`;
-  if (instrument.category === "crypto") {
-    return `BINANCE:${normalized.endsWith("USD") ? `${normalized.slice(0, -3)}USDT` : normalized}`;
-  }
-  if (instrument.category === "indices") return `TVC:${normalized}`;
-  return normalized;
+function sma(values: number[], period: number): Array<number | null> {
+  return values.map((_, index) => index + 1 < period ? null : values.slice(index + 1 - period, index + 1).reduce((a, b) => a + b, 0) / period);
 }
 
-function isLightBg(hex: string): boolean {
-  const h = hex.replace("#", "");
-  if (h.length < 6) return true;
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  return (r * 299 + g * 587 + b * 114) / 1000 > 160;
+function ema(values: number[], period: number): Array<number | null> {
+  const result: Array<number | null> = [];
+  const alpha = 2 / (period + 1);
+  let previous: number | null = null;
+  values.forEach((value, index) => {
+    previous = previous === null ? value : value * alpha + previous * (1 - alpha);
+    result.push(index + 1 < period ? null : previous);
+  });
+  return result;
 }
 
-interface WidgetLoadResult {
-  key: string;
-  error?: string;
-}
-
-export function TradingChart({
-  instruments,
-  initialInstrument = "",
-  compact = false,
-}: {
+export function TradingChart({ instruments, initialInstrument = "", compact = false }: {
   instruments: MarketInstrument[];
   initialInstrument?: string;
   compact?: boolean;
 }) {
   const panelRef = useRef<HTMLElement>(null);
-  const widgetRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const { favorites } = useMarketFavorites();
-  const { preferences, updatePreferences } = usePreferences();
-
+  const { preferences } = usePreferences();
   const list = useMemo(() => {
-    const favSet = new Set(favorites.map((s) => s.toUpperCase()));
-    const fromFeed = instruments.filter((i) => favSet.has(i.symbol.toUpperCase()));
-    if (fromFeed.length > 0) return fromFeed;
-    const defaults = ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "AUDUSD", "XAGUSD"];
-    return defaults.map(
-      (symbol) =>
-        instruments.find((i) => i.symbol.toUpperCase() === symbol) ??
-        ({ symbol, displayName: symbol, category: "forex" as const } satisfies MarketInstrument),
-    );
+    const preferred = favorites.map((s) => s.toUpperCase());
+    const filtered = instruments.filter((item) => preferred.includes(item.symbol.toUpperCase()));
+    return filtered.length ? filtered : instruments;
   }, [instruments, favorites]);
 
-  const [selectedInstrument, setSelectedInstrument] = useState("");
-  const [selectedTimeframe, setSelectedTimeframe] = useState<ChartTimeframe>("M30");
+  const [selectedInstrument, setSelectedInstrument] = useState(initialInstrument);
+  const [timeframe, setTimeframe] = useState<ChartTimeframe>("M30");
+  const [candles, setCandles] = useState<MarketCandle[]>([]);
+  const [signal, setSignal] = useState<TradingSignal | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [tool, setTool] = useState<DrawingTool>("cursor");
+  const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const [draft, setDraft] = useState<Drawing | null>(null);
+  const [showSma, setShowSma] = useState(false);
+  const [showEma, setShowEma] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
-  const [showFx, setShowFx] = useState(false);
-  const [widgetLoadResult, setWidgetLoadResult] = useState<WidgetLoadResult | null>(null);
 
-  const showSma = preferences.showSma ?? false;
-  const showEma = preferences.showEma ?? false;
-  const showVolume = preferences.showVolume ?? true;
+  const symbol = selectedInstrument || initialInstrument || list[0]?.symbol || "";
+  const instrument = list.find((item) => item.symbol === symbol) ?? instruments.find((item) => item.symbol === symbol);
+  const background = preferences.chartBackground || "#101722";
+  const bullish = preferences.bullishColor || "#16c784";
+  const bearish = preferences.bearishColor || "#ea3943";
+  const isLight = background.toLowerCase() === "#ffffff" || background.toLowerCase() === "#fff";
 
-  const activeInstrument =
-    selectedInstrument || initialInstrument || list[0]?.symbol || "";
-
-  const instrument =
-    list.find((i) => i.symbol.toUpperCase() === activeInstrument.toUpperCase()) ?? list[0];
-
-  const symbol = toTradingViewSymbol(instrument);
-  const timeframe = selectedTimeframe;
-
-  const chartBackground = preferences.chartBackground || "#ffffff";
-  const isChartLight = isLightBg(chartBackground);
-  const chartTheme = isChartLight ? "light" : "dark";
-  const gridColor = isChartLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.04)";
-  const widgetKey = JSON.stringify([symbol, timeframe, chartBackground]);
-
-  const loading = Boolean(symbol) && widgetLoadResult?.key !== widgetKey;
-  const error =
-    widgetLoadResult?.key === widgetKey ? (widgetLoadResult.error ?? null) : null;
-
-  useEffect(() => {
-    const widget = widgetRef.current;
-    if (!widget || !symbol) return;
-
-    let active = true;
-    const embedContainer = document.createElement("div");
-    embedContainer.className = "tradingview-widget-container";
-    embedContainer.style.width = "100%";
-    embedContainer.style.height = "100%";
-    widget.replaceChildren(embedContainer);
-
-    const studies = [
-      ...(showSma ? ["MASimple@tv-basicstudies"] : []),
-      ...(showEma ? ["MAExp@tv-basicstudies"] : []),
-      ...(showVolume ? ["Volume@tv-basicstudies"] : []),
-    ];
-
-    const script = document.createElement("script");
-    script.type = "text/javascript";
-    script.async = true;
-    script.src =
-      "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
-    script.textContent = JSON.stringify({
-      autosize: true,
-      symbol,
-      interval: tradingViewIntervals[timeframe],
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      theme: chartTheme,
-      style: "1",
-      locale: "en",
-      allow_symbol_change: false,
-      hide_side_toolbar: false,
-      hide_top_toolbar: false,
-      hide_legend: false,
-      withdateranges: true,
-      details: false,
-      hotlist: false,
-      calendar: false,
-      save_image: true,
-      backgroundColor: chartBackground,
-      gridColor,
-      studies,
-      toolbar_bg: isChartLight ? "#ffffff" : "#131722",
-      overrides: {
-        "paneProperties.background": chartBackground,
-        "paneProperties.backgroundType": "solid",
-        "paneProperties.vertGridProperties.color": gridColor,
-        "paneProperties.horzGridProperties.color": gridColor,
-        "mainSeriesProperties.candleStyle.upColor": preferences.bullishColor,
-        "mainSeriesProperties.candleStyle.downColor": preferences.bearishColor,
-        "mainSeriesProperties.candleStyle.wickUpColor": preferences.bullishColor,
-        "mainSeriesProperties.candleStyle.wickDownColor": preferences.bearishColor,
-        "mainSeriesProperties.candleStyle.borderUpColor": preferences.bullishColor,
-        "mainSeriesProperties.candleStyle.borderDownColor": preferences.bearishColor,
-      },
-      support_host: "https://www.tradingview.com",
-    });
-    script.onload = () => {
-      if (active) setWidgetLoadResult({ key: widgetKey });
-    };
-    script.onerror = () => {
-      if (active) {
-        setWidgetLoadResult({
-          key: widgetKey,
-          error: "Chart could not load. Check network.",
-        });
+  const load = useCallback(async () => {
+    if (!symbol) { setCandles([]); setLoading(false); return; }
+    setLoading(true);
+    setError("");
+    try {
+      const [history, signals] = await Promise.all([
+        getMarketHistory(symbol, timeframe),
+        getSignals({ instrument: symbol }),
+      ]);
+      if (!Array.isArray(history) || history.length === 0) {
+        setCandles([]);
+        setSignal(signals.find((item) => item.instrument === symbol) ?? null);
+        setError("No Deriv candle history is available for this instrument and timeframe.");
+      } else {
+        setCandles(history.slice(-180));
+        setSignal(signals.find((item) => item.instrument === symbol) ?? null);
       }
-    };
-    embedContainer.appendChild(script);
+    } catch (cause) {
+      setCandles([]);
+      setSignal(null);
+      setError(cause instanceof Error ? cause.message : "Unable to load Veytrix market data.");
+    } finally {
+      setLoading(false);
+    }
+  }, [symbol, timeframe]);
 
-    return () => {
-      active = false;
-      embedContainer.remove();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, timeframe, chartBackground, widgetKey]);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const timer = window.setInterval(() => { void load(); }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [load]);
 
   useEffect(() => {
     const sync = () => setFullScreen(document.fullscreenElement === panelRef.current);
@@ -230,123 +110,161 @@ export function TradingChart({
     return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
 
-  const toggleFullScreen = () => {
+  const values = candles.map((c) => c.close);
+  const high = candles.length ? Math.max(...candles.map((c) => c.high), signal?.takeProfit3 ?? -Infinity) : 1;
+  const low = candles.length ? Math.min(...candles.map((c) => c.low), signal?.stopLoss ?? Infinity) : 0;
+  const range = Math.max(high - low, Math.abs(high) * 0.0001, 0.000001);
+  const plotW = WIDTH - PAD.left - PAD.right;
+  const plotH = HEIGHT - PAD.top - PAD.bottom;
+  const y = (price: number) => PAD.top + ((high - price) / range) * plotH;
+  const x = (index: number) => PAD.left + (index + 0.5) * plotW / Math.max(candles.length, 1);
+  const priceAt = (pointY: number) => high - ((pointY - PAD.top) / plotH) * range;
+  const pathFor = (series: Array<number | null>) => series.map((v, i) => v == null ? "" : `${i ? "L" : "M"} ${x(i)} ${y(v)}`).filter(Boolean).join(" ");
+  const averageSma = sma(values, 20);
+  const averageEma = ema(values, 20);
+
+  const pointFromEvent = (event: React.PointerEvent<SVGSVGElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const px = ((event.clientX - bounds.left) / bounds.width) * WIDTH;
+    const py = ((event.clientY - bounds.top) / bounds.height) * HEIGHT;
+    return { x: Math.max(PAD.left, Math.min(WIDTH - PAD.right, px)), y: Math.max(PAD.top, Math.min(HEIGHT - PAD.bottom, py)) };
+  };
+  const onPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (tool === "cursor") return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const point = pointFromEvent(event);
+    setDraft({ id: Date.now(), tool, x1: point.x, y1: point.y, x2: point.x, y2: point.y });
+  };
+  const onPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!draft) return;
+    const point = pointFromEvent(event);
+    setDraft((current) => current ? { ...current, x2: point.x, y2: point.y } : null);
+  };
+  const onPointerUp = () => {
+    if (draft) setDrawings((items) => [...items, draft]);
+    setDraft(null);
+  };
+
+  const captureToSignalRoom = async () => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    try {
+      const source = new XMLSerializer().serializeToString(svg);
+      const blob = new Blob([source], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const image = new Image();
+      image.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = WIDTH * 2;
+        canvas.height = HEIGHT * 2;
+        const context = canvas.getContext("2d");
+        if (!context) { URL.revokeObjectURL(url); return; }
+        context.scale(2, 2);
+        context.drawImage(image, 0, 0, WIDTH, HEIGHT);
+        URL.revokeObjectURL(url);
+        try {
+          localStorage.setItem("veytrix:signal-chart-screenshot", JSON.stringify({
+            image: canvas.toDataURL("image/png"),
+            instrument: symbol,
+            timeframe,
+            capturedAt: new Date().toISOString(),
+            signal,
+          }));
+          window.location.assign("/signals");
+        } catch {
+          setError("Screenshot could not be saved. Browser storage may be full.");
+        }
+      };
+      image.onerror = () => { URL.revokeObjectURL(url); setError("Could not render chart screenshot."); };
+      image.src = url;
+    } catch {
+      setError("Could not capture this chart.");
+    }
+  };
+
+  const toggleFullscreen = () => {
     const panel = panelRef.current;
     if (!panel) return;
-    if (document.fullscreenElement === panel) {
-      void document.exitFullscreen();
-      return;
-    }
-    if (fullScreen || typeof panel.requestFullscreen !== "function") {
-      setFullScreen((c) => !c);
-      return;
-    }
-    void panel.requestFullscreen().catch(() => setFullScreen(true));
+    if (document.fullscreenElement === panel) void document.exitFullscreen();
+    else if (panel.requestFullscreen) void panel.requestFullscreen().catch(() => setFullScreen(true));
+    else setFullScreen((value) => !value);
+  };
+
+  const renderDrawing = (item: Drawing) => {
+    const color = "#e4b45c";
+    if (item.tool === "horizontal") return <line key={item.id} x1={PAD.left} x2={WIDTH - PAD.right} y1={item.y1} y2={item.y1} stroke={color} strokeWidth="1.5" strokeDasharray="7 4" />;
+    if (item.tool === "trend") return <line key={item.id} x1={item.x1} y1={item.y1} x2={item.x2} y2={item.y2} stroke={color} strokeWidth="2" />;
+    if (item.tool === "rectangle") return <rect key={item.id} x={Math.min(item.x1, item.x2)} y={Math.min(item.y1, item.y2)} width={Math.abs(item.x2 - item.x1)} height={Math.abs(item.y2 - item.y1)} fill={color} fillOpacity=".08" stroke={color} strokeWidth="1.5" />;
+    const levels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+    return <g key={item.id}>{levels.map((level) => {
+      const yy = item.y1 + (item.y2 - item.y1) * level;
+      return <g key={level}><line x1={Math.min(item.x1, item.x2)} x2={Math.max(item.x1, item.x2)} y1={yy} y2={yy} stroke={color} strokeWidth="1" strokeDasharray="4 3" /><text x={Math.max(item.x1, item.x2) + 5} y={yy - 3} fill={color} fontSize="11">{(level * 100).toFixed(1)}%</text></g>;
+    })}</g>;
   };
 
   return (
-    <section
-      ref={panelRef}
-      className={`panel trading-chart-panel chart-alien${compact ? " compact" : ""}${
-        fullScreen ? " chart-fullscreen" : ""
-      }`}
-    >
-      <div className="chart-canvas-wrap chart-alien-canvas">
-        <div className="chart-canvas" aria-label="Veytrix chart">
-          <div
-            className="tradingview-widget-container__widget"
-            ref={widgetRef}
-            style={{ width: "100%", height: "100%" }}
-          />
+    <section ref={panelRef} className={`panel trading-chart-panel chart-alien${compact ? " compact" : ""}${fullScreen ? " chart-fullscreen" : ""}`}>
+      <div className="chart-alien-head">
+        <div className="chart-alien-pair">
+          <span className="chart-pair-flags">{pairFlags(symbol)}</span>
+          <div className="chart-alien-pair-text"><strong>{symbol || "Select instrument"}</strong><span>VEYTRIX · DERIV DATA</span></div>
         </div>
-        {loading && !error ? (
-          <VeytrixLoader variant="inline" label="Loading chart…" />
-        ) : null}
-        {error ? (
-          <div className="chart-overlay" role="alert">
-            <strong>{error}</strong>
-          </div>
-        ) : null}
+        <span style={{ fontSize: 11, color: loading ? "var(--muted)" : error ? "var(--danger)" : "var(--accent)" }}>{loading ? "SYNCING" : error ? "NO DATA" : "SOURCE VERIFIED"}</span>
+      </div>
+
+      <div className="chart-tool-rail" role="toolbar" aria-label="Chart drawing tools">
+        {(["cursor", "trend", "horizontal", "rectangle", "fib"] as DrawingTool[]).map((item) => (
+          <button type="button" key={item} className={`chart-icon-btn${tool === item ? " on" : ""}`} onClick={() => setTool(item)} title={item} aria-label={item}>
+            {item === "cursor" ? "↖" : item === "trend" ? "／" : item === "horizontal" ? "―" : item === "rectangle" ? "▱" : "F"}
+          </button>
+        ))}
+        <button type="button" className="chart-icon-btn" onClick={() => setDrawings([])} title="Clear drawings" aria-label="Clear drawings">⌫</button>
+        <button type="button" className="chart-icon-btn" onClick={() => void captureToSignalRoom()} title="Capture chart and open Signal Room" aria-label="Send chart screenshot to Signal Room">▣</button>
+        <button type="button" className="chart-icon-btn" onClick={toggleFullscreen} aria-label="Toggle fullscreen">{fullScreen ? "✕" : "⛶"}</button>
+      </div>
+
+      <div className="chart-alien-canvas">
+        {loading && candles.length === 0 ? <VeytrixLoader variant="inline" label="Loading Deriv candles…" /> : null}
+        {error && candles.length === 0 ? <div className="chart-overlay" role="alert"><strong>{error}</strong></div> : null}
+        <svg ref={svgRef} className="veytrix-native-chart" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`Veytrix ${symbol} ${timeframe} candlestick chart`} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} style={{ background }}>
+          <rect width={WIDTH} height={HEIGHT} fill={background} />
+          {Array.from({ length: 6 }, (_, i) => {
+            const yy = PAD.top + (plotH * i) / 5;
+            const price = high - (range * i) / 5;
+            return <g key={i}><line x1={PAD.left} x2={WIDTH - PAD.right} y1={yy} y2={yy} stroke={isLight ? "#dce2ea" : "#293548"} strokeWidth="1" /><text x={WIDTH - PAD.right + 8} y={yy + 4} fill={isLight ? "#526174" : "#aab6c8"} fontSize="12">{price.toFixed(instrument?.pricePrecision ?? 3)}</text></g>;
+          })}
+          {candles.map((candle, index) => {
+            const xx = x(index);
+            const bodyW = Math.max(2, Math.min(9, plotW / candles.length * 0.66));
+            const up = candle.close >= candle.open;
+            const color = up ? bullish : bearish;
+            return <g key={candle.time}><line x1={xx} x2={xx} y1={y(candle.high)} y2={y(candle.low)} stroke={color} strokeWidth="1.3" /><rect x={xx - bodyW / 2} y={Math.min(y(candle.open), y(candle.close))} width={bodyW} height={Math.max(1.5, Math.abs(y(candle.open) - y(candle.close)))} fill={color} /></g>;
+          })}
+          {showSma ? <path d={pathFor(averageSma)} fill="none" stroke="#e4b45c" strokeWidth="2" /> : null}
+          {showEma ? <path d={pathFor(averageEma)} fill="none" stroke="#6f9cff" strokeWidth="2" /> : null}
+          {signal?.entry != null ? <g><line x1={PAD.left} x2={WIDTH - PAD.right} y1={y(signal.entry)} y2={y(signal.entry)} stroke="#e4b45c" strokeDasharray="6 4" /><text x={PAD.left + 6} y={y(signal.entry) - 6} fill="#e4b45c" fontSize="12">ENTRY</text></g> : null}
+          {signal?.stopLoss != null ? <g><line x1={PAD.left} x2={WIDTH - PAD.right} y1={y(signal.stopLoss)} y2={y(signal.stopLoss)} stroke={bearish} strokeDasharray="5 4" /><text x={PAD.left + 6} y={y(signal.stopLoss) - 6} fill={bearish} fontSize="12">SL</text></g> : null}
+          {([signal?.takeProfit1, signal?.takeProfit2, signal?.takeProfit3 ?? signal?.takeProfit].filter((v): v is number => v != null)).map((price, index) => <g key={index}><line x1={PAD.left} x2={WIDTH - PAD.right} y1={y(price)} y2={y(price)} stroke={bullish} strokeDasharray="5 4" /><text x={PAD.left + 6} y={y(price) - 6} fill={bullish} fontSize="12">TP{index + 1}</text></g>)}
+          {drawings.map(renderDrawing)}
+          {draft ? renderDrawing(draft) : null}
+          {candles.length > 0 ? <text x={PAD.left} y={HEIGHT - 10} fill={isLight ? "#526174" : "#aab6c8"} fontSize="12">{new Date(candles[0].time).toLocaleString()}　—　{new Date(candles[candles.length - 1].time).toLocaleString()}</text> : null}
+          {signal ? <text x={PAD.left} y={22} fill={signal.direction === "bullish" ? bullish : signal.direction === "bearish" ? bearish : "#e4b45c"} fontSize="15" fontWeight="700">{signal.direction.toUpperCase()} BIAS · {signal.confidence}% · {signal.timeframe}</text> : null}
+        </svg>
       </div>
 
       <div className="chart-bottom-bar chart-bottom-bar-compact">
-        <select
-          className="chart-pair-select"
-          value={activeInstrument}
-          onChange={(e) => setSelectedInstrument(e.target.value)}
-          aria-label="Pair"
-        >
-          {list.map((item) => (
-            <option key={item.symbol} value={item.symbol}>
-              {pairFlags(item.symbol)} {item.symbol}
-            </option>
-          ))}
+        <select className="chart-pair-select" value={symbol} onChange={(event) => { setSelectedInstrument(event.target.value); setDrawings([]); }} aria-label="Instrument">
+          {list.map((item) => <option key={item.symbol} value={item.symbol}>{item.symbol}</option>)}
         </select>
-
-        <select
-          className="chart-tf-pill"
-          value={timeframe}
-          onChange={(e) => setSelectedTimeframe(e.target.value as ChartTimeframe)}
-          aria-label="Timeframe"
-        >
-          {timeframes.map((tf) => (
-            <option key={tf} value={tf}>
-              {tf === "M15" ? "15m" : tf === "M30" ? "30m" : tf === "H1" ? "1H" : tf}
-            </option>
-          ))}
+        <select className="chart-tf-pill" value={timeframe} onChange={(event) => setTimeframe(event.target.value as ChartTimeframe)} aria-label="Timeframe">
+          {timeframes.map((tf) => <option key={tf} value={tf}>{tf}</option>)}
         </select>
-
-        <button
-          type="button"
-          className={`chart-icon-btn${showFx ? " on" : ""}`}
-          aria-label="Indicators"
-          onClick={() => setShowFx((v) => !v)}
-        >
-          ƒx
-        </button>
-
-        <button
-          type="button"
-          className="chart-icon-btn"
-          aria-label={fullScreen ? "Exit full screen" : "Full screen"}
-          aria-pressed={fullScreen}
-          onClick={toggleFullScreen}
-        >
-          {fullScreen ? "✕" : "⛶"}
-        </button>
+        <button type="button" className={`chart-icon-btn${showSma ? " on" : ""}`} onClick={() => setShowSma((value) => !value)} aria-pressed={showSma}>SMA</button>
+        <button type="button" className={`chart-icon-btn${showEma ? " on" : ""}`} onClick={() => setShowEma((value) => !value)} aria-pressed={showEma}>EMA</button>
+        <button type="button" className="chart-icon-btn" onClick={() => void load()} aria-label="Refresh chart">↻</button>
       </div>
-
-      {showFx && (
-        <div className="chart-fx-sheet">
-          <p className="chart-tools-hint">
-            Use the chart Indicators menu to keep drawings. Toggles apply on next pair/TF change.
-          </p>
-          <label>
-            <input
-              type="checkbox"
-              checked={showSma}
-              onChange={(e) => updatePreferences({ showSma: e.target.checked })}
-            />
-            SMA (next load)
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={showEma}
-              onChange={(e) => updatePreferences({ showEma: e.target.checked })}
-            />
-            EMA (next load)
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={showVolume}
-              onChange={(e) => updatePreferences({ showVolume: e.target.checked })}
-            />
-            Volume (next load)
-          </label>
-        </div>
-      )}
+      {signal ? <p className="chart-tools-hint">Veytrix analysis: {signal.summary}</p> : null}
+      <p className="chart-tools-hint">Drawings are interactive. Choose a tool, then drag on the chart. Chart, quote and signal analysis use the configured Veytrix market-data provider.</p>
     </section>
   );
 }
