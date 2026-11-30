@@ -229,16 +229,27 @@ export class DerivMarketDataProvider implements MarketDataProvider {
               if (last != null && Number.isFinite(last)) {
                 const bid = tick?.bid != null ? Number(tick.bid) : last;
                 const ask = tick?.ask != null ? Number(tick.ask) : last;
+                const tickEpoch = history?.times?.[history.times.length - 1];
+                const asOf =
+                  tickEpoch != null && Number.isFinite(Number(tickEpoch))
+                    ? new Date(Number(tickEpoch) * 1000).toISOString()
+                    : new Date().toISOString();
+                const hasBidAsk = tick?.bid != null && tick?.ask != null;
                 results.set(def.display, {
                   instrument: def.display,
-                  asOf: new Date().toISOString(),
+                  asOf,
                   last,
-                  bid,
-                  ask,
-                  spread:
-                    ask != null && bid != null
-                      ? Number((ask - bid).toFixed(def.precision + 1))
-                      : undefined,
+                  ...(hasBidAsk
+                    ? {
+                        bid: Number(tick!.bid),
+                        ask: Number(tick!.ask),
+                        spread: Number(
+                          (Number(tick!.ask) - Number(tick!.bid)).toFixed(
+                            def.precision + 1,
+                          ),
+                        ),
+                      }
+                    : {}),
                   delayed: false,
                 });
               }
