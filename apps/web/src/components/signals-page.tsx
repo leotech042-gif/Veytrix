@@ -82,7 +82,9 @@ export function SignalsPage() {
         timeframe: string;
         capturedAt: string;
       }>;
-      if (typeof parsed.image === "string" && parsed.image.startsWith("data:image/png;") &&
+      const capturedAt = typeof parsed.capturedAt === "string" ? Date.parse(parsed.capturedAt) : NaN;
+      const captureIsFresh = Number.isFinite(capturedAt) && Date.now() - capturedAt < 24 * 60 * 60_000;
+      if (captureIsFresh && typeof parsed.image === "string" && parsed.image.startsWith("data:image/png;") &&
           typeof parsed.instrument === "string" && typeof parsed.timeframe === "string" &&
           typeof parsed.capturedAt === "string") {
         setChartCapture({
