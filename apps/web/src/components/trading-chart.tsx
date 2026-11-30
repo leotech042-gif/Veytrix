@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { useRouter } from "next/navigation";
 import type { ChartTimeframe, MarketCandle, MarketInstrument, TradingSignal } from "@veytrix/shared";
 import { getMarketHistory, getSignals } from "@/lib/market-data-api";
 import { useMarketFavorites } from "./market-watch";
@@ -44,6 +45,7 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
   compact?: boolean;
 }) {
   const panelRef = useRef<HTMLElement>(null);
+  const router = useRouter();
   const svgRef = useRef<SVGSVGElement>(null);
   const { favorites } = useMarketFavorites();
   const { preferences } = usePreferences();
@@ -99,7 +101,10 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
     }
   }, [symbol, timeframe]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
   useEffect(() => {
     const timer = window.setInterval(() => { void load(); }, 30_000);
     return () => window.clearInterval(timer);
@@ -180,7 +185,7 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
             capturedAt: new Date().toISOString(),
             signal,
           }));
-          window.location.assign("/signals");
+          router.push("/signals");
         } catch {
           setError("Screenshot could not be saved. Browser storage may be full.");
         }
