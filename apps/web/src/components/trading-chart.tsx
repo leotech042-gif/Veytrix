@@ -82,7 +82,7 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
     try {
       const [history, signals] = await Promise.all([
         getMarketHistory(symbol, timeframe),
-        getSignals({ instrument: symbol }),
+        getSignals({ instrument: symbol }).catch(() => []),
       ]);
       if (!Array.isArray(history) || history.length === 0) {
         setCandles([]);
