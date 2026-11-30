@@ -255,11 +255,11 @@ export function TradingChart({
   const macdFast = ema(values, 12);
   const macdSlow = ema(values, 26);
   const macdValues = macdFast.map((value, index) => value == null || macdSlow[index] == null ? null : value - macdSlow[index]!);
-  const macdSignal = ema(macdValues.map((value) => value ?? 0), 9);
+  const macdSignal = ema(macdValues.map((value) => value ?? 0), 9).map((value, index) => macdValues[index] == null ? null : value);
   const macdHistogram = macdValues.map((value, index) => value == null || macdSignal[index] == null ? null : value - macdSignal[index]!);
   const closePath = pathFor(values);
   const areaPath = closePath && candles.length
-    ? `${closePath} L ${x(candles.length - 1)} ${HEIGHT - PAD.bottom} L ${x(0)} ${HEIGHT - PAD.bottom} Z`
+    ? `${closePath} L ${x(candles.length - 1)} ${PAD.top + pricePlotH} L ${x(0)} ${PAD.top + pricePlotH} Z`
     : "";
 
   const crosshairIndex = crosshair && candles.length
@@ -647,7 +647,7 @@ export function TradingChart({
             </g>
           ) : candles.map((candle, index) => {
             const xx = x(index);
-            const bodyW = Math.max(2, Math.min(8, (plotW / candles.length) * 0.7));
+            const bodyW = Math.max(2, Math.min(16, (plotW / candles.length) * 0.7 * zoomX));
             const up = candle.close >= candle.open;
             const color = up ? bullish : bearish;
             return chartStyle === "bars" ? (
