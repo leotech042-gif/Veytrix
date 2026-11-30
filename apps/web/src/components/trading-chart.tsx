@@ -5,7 +5,6 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { ChartTimeframe, MarketCandle, MarketInstrument, TradingSignal } from "@veytrix/shared";
 import { getMarketHistory, getSignals } from "@/lib/market-data-api";
-import { useMarketFavorites } from "./market-watch";
 import { usePreferences } from "./theme-provider";
 import { VeytrixLoader } from "./veytrix-loader";
 
@@ -56,7 +55,6 @@ export function TradingChart({
   const panelRef = useRef<HTMLElement>(null);
   const router = useRouter();
   const svgRef = useRef<SVGSVGElement>(null);
-  const { favorites } = useMarketFavorites();
   const { preferences } = usePreferences();
 
   const list = useMemo(() => {
