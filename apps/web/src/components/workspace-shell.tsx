@@ -138,7 +138,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const hydrated = useHydrated();
   const feed = useMarketFeed();
   const [roomWidth, setRoomWidth] = useState(420);
-  const [roomOpen, setRoomOpen] = useState(true);
+  const [roomPreference, setRoomPreference] = useState<{
+    pathname: string;
+    open: boolean;
+  } | null>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const visibleConnection: StatusState = hydrated ? connection : { kind: "checking" };
   const isConnected =
@@ -148,11 +151,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const onChart = pathname.startsWith("/charts");
   const isSettings = pathname.startsWith("/settings");
   const showSideRoom = !onChart && !isSettings;
+  const roomOpen =
+    roomPreference?.pathname === pathname ? roomPreference.open : showSideRoom;
   const roomVisible = showSideRoom && roomOpen;
-
-  useEffect(() => {
-    setRoomOpen(!onChart && !isSettings);
-  }, [pathname, onChart, isSettings]);
 
 
   if (pathname === "/login") {
@@ -188,7 +189,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                     onClick={(event) => {
                       if (active && showSideRoom) {
                         event.preventDefault();
-                        setRoomOpen((open) => !open);
+                        setRoomPreference({ pathname, open: !roomOpen });
                       }
                     }}
                   >
