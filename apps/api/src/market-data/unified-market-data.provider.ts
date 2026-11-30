@@ -21,15 +21,17 @@ type SymbolDef = {
   binanceSymbol?: string;
 };
 
-type MassiveSnapshot = {
+type MassiveForexSnapshot = {
   ticker?: string;
   updated?: number;
-  lastQuote?: { bid?: number; ask?: number; timestamp?: number };
+  lastQuote?: { a?: number; b?: number; t?: number };
   lastTrade?: { p?: number; t?: number };
   day?: { c?: number };
   prevDay?: { c?: number };
+  todaysChange?: number;
+  todaysChangePerc?: number;
 };
-type MassiveEnvelope<T> = { results?: T[]; status?: string; message?: string };
+type MassiveEnvelope<T> = { results?: T[]; tickers?: T[]; status?: string; message?: string };
 
 const SYMBOLS: SymbolDef[] = [
   ...[
@@ -101,10 +103,10 @@ export class UnifiedMarketDataProvider implements MarketDataProvider {
   getStatus(): MarketDataStatus {
     return {
       state: "connected",
-      provider: "Massive + Binance",
+      provider: this.massiveKey ? "Massive + Binance" : "Binance",
       message: this.massiveKey
-        ? "Forex, metals and US equities route through Massive; crypto routes through Binance. Feed recency depends on your provider entitlements."
-        : "Binance crypto data is available. Add MASSIVE_API_KEY to enable forex, metals and US equities.",
+        ? "Forex, metals and US equities use Massive; crypto uses Binance. Data recency and access depend on your provider entitlements."
+        : "Crypto data uses Binance. Add MASSIVE_API_KEY to enable forex, metals and US equities.",
       updatedAt: new Date().toISOString(),
       ...(!this.massiveKey && { delayed: true }),
     };
@@ -125,9 +127,14 @@ export class UnifiedMarketDataProvider implements MarketDataProvider {
     if (this.quoteCache && Date.now() - this.quoteCache.at < this.quoteCacheMs) {
       return this.quoteCache.quotes;
     }
+
     const quotes: MarketQuote[] = [];
-    const crypto = await this.getBinanceQuotes();
-    quotes.push(...crypto);
+    try {
+      quotes.push(...await this.getBinanceQuotes());
+    } catch (error) {
+      this.logger.warn("Binance crypto quotes unavailable.", error instanceof Error ? error.message : String(error));
+    }
+
     if (this.massiveKey) {
       try {
         quotes.push(...await this.getMassiveForexQuotes());
@@ -140,10 +147,11 @@ export class UnifiedMarketDataProvider implements MarketDataProvider {
         this.logger.warn("Massive stock quotes unavailable.", error instanceof Error ? error.message : String(error));
       }
     }
+
     if (quotes.length === 0) {
       throw new ServiceUnavailableException({
         code: "MARKET_DATA_QUOTES_UNAVAILABLE",
-        message: "No provider returned valid quotes. Check Massive access and network connectivity.",
+        message: "No provider returned valid quotes. Check provider access, API-key configuration and network connectivity.",
       });
     }
     this.quoteCache = { at: Date.now(), quotes };
@@ -156,6 +164,7 @@ export class UnifiedMarketDataProvider implements MarketDataProvider {
     const cacheKey = `${instrument}:${timeframe}`;
     const cached = this.historyCache.get(cacheKey);
     if (cached && Date.now() - cached.at < this.historyCacheMs) return cached.candles;
+
     let candles: MarketCandle[] = [];
     if (asset.asset === "crypto") {
       candles = await this.getBinanceHistory(asset, timeframe);
@@ -178,28 +187,39 @@ export class UnifiedMarketDataProvider implements MarketDataProvider {
   }
 
   private async getMassiveForexQuotes(): Promise<MarketQuote[]> {
-    const body = await this.massive<MassiveEnvelope<MassiveSnapshot>>(
-      "/v2/snapshot/locale/global/markets/forex/tickers",
+    const definitions = SYMBOLS.filter((item) => item.asset === "forex");
+    const tickers = definitions.map((item) => item.massiveTicker!).join(",");
+    const body = await this.massive<MassiveEnvelope<MassiveForexSnapshot>>(
+      `/v2/snapshot/locale/global/markets/forex/tickers?tickers=${encodeURIComponent(tickers)}`,
     );
-    const wanted = new Map(SYMBOLS.filter((item) => item.asset === "forex").map((item) => [item.massiveTicker, item]));
+    const wanted = new Map(definitions.map((item) => [item.massiveTicker, item]));
     const output: MarketQuote[] = [];
-    for (const row of body.results ?? []) {
+
+    // Massive's v2 forex snapshot uses "tickers", lastQuote.a/b/t, and millisecond timestamps.
+    for (const row of body.tickers ?? []) {
       const def = wanted.get(row.ticker);
       if (!def) continue;
-      const bid = Number(row.lastQuote?.bid);
-      const ask = Number(row.lastQuote?.ask);
-      const last = Number.isFinite(bid) && bid > 0 && Number.isFinite(ask) && ask > 0
+      const bid = Number(row.lastQuote?.b);
+      const ask = Number(row.lastQuote?.a);
+      const validBid = Number.isFinite(bid) && bid > 0;
+      const validAsk = Number.isFinite(ask) && ask > 0;
+      const last = validBid && validAsk
         ? (bid + ask) / 2
         : Number(row.day?.c ?? row.lastTrade?.p);
       if (!Number.isFinite(last) || last <= 0) continue;
-      const timestamp = Number(row.lastQuote?.timestamp ?? row.updated);
+
+      const timestamp = Number(row.lastQuote?.t ?? row.updated);
       output.push({
         instrument: def.symbol,
-        asOf: Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp).toISOString() : new Date().toISOString(),
+        asOf: Number.isFinite(timestamp) && timestamp > 0
+          ? new Date(timestamp).toISOString()
+          : new Date().toISOString(),
         last: +last.toFixed(def.precision),
-        ...(Number.isFinite(bid) && bid > 0 && { bid: +bid.toFixed(def.precision) }),
-        ...(Number.isFinite(ask) && ask > 0 && { ask: +ask.toFixed(def.precision) }),
-        ...(Number.isFinite(bid) && Number.isFinite(ask) && ask >= bid && { spread: +(ask - bid).toFixed(def.precision) }),
+        ...(validBid && { bid: +bid.toFixed(def.precision) }),
+        ...(validAsk && { ask: +ask.toFixed(def.precision) }),
+        ...(validBid && validAsk && ask >= bid && { spread: +(ask - bid).toFixed(def.precision) }),
+        ...(Number.isFinite(row.todaysChange) && { change: row.todaysChange }),
+        ...(Number.isFinite(row.todaysChangePerc) && { changePercent: row.todaysChangePerc }),
       });
     }
     return output;
@@ -217,7 +237,9 @@ export class UnifiedMarketDataProvider implements MarketDataProvider {
         const timestamp = Number(body.results?.t);
         return {
           instrument: def.symbol,
-          asOf: Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp / 1_000_000).toISOString() : new Date().toISOString(),
+          asOf: Number.isFinite(timestamp) && timestamp > 0
+            ? new Date(timestamp / 1_000_000).toISOString()
+            : new Date().toISOString(),
           last: +price.toFixed(def.precision),
         } satisfies MarketQuote;
       } catch {
@@ -302,13 +324,14 @@ export class UnifiedMarketDataProvider implements MarketDataProvider {
   } {
     const now = new Date();
     const to = now.toISOString().slice(0, 10);
-    const days = timeframe === "M1" ? 3 : timeframe === "M5" ? 10 : timeframe === "M15" ? 20 :
-      timeframe === "M30" ? 30 : timeframe === "H1" ? 90 : timeframe === "H4" ? 180 :
-      timeframe === "D1" ? 730 : 3650;
+    const days = timeframe === "M1" ? 3 : timeframe === "M3" || timeframe === "M5" ? 10 :
+      timeframe === "M15" ? 20 : timeframe === "M30" ? 30 : timeframe === "H1" ? 90 :
+      timeframe === "H4" ? 180 : timeframe === "D1" ? 730 : 3650;
     now.setUTCDate(now.getUTCDate() - days);
     const from = now.toISOString().slice(0, 10);
     switch (timeframe) {
       case "M1": return { multiplier: 1, timespan: "minute", from, to };
+      case "M3": return { multiplier: 3, timespan: "minute", from, to };
       case "M5": return { multiplier: 5, timespan: "minute", from, to };
       case "M15": return { multiplier: 15, timespan: "minute", from, to };
       case "M30": return { multiplier: 30, timespan: "minute", from, to };
@@ -316,7 +339,6 @@ export class UnifiedMarketDataProvider implements MarketDataProvider {
       case "H4": return { multiplier: 4, timespan: "hour", from, to };
       case "D1": return { multiplier: 1, timespan: "day", from, to };
       case "W1": return { multiplier: 1, timespan: "week", from, to };
-      case "M3": return { multiplier: 3, timespan: "minute", from, to };
     }
   }
 }
