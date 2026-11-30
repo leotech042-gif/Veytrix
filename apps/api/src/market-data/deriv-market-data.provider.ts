@@ -41,7 +41,7 @@ export class DerivMarketDataProvider implements MarketDataProvider {
     string,
     { at: number; candles: MarketCandle[] }
   >();
-  private readonly historyCacheMs = 10 * 60_000;
+  private readonly historyCacheMs = 30_000;
 
   private symbols: SymbolDef[] = [
     { deriv: "frxEURUSD", display: "EURUSD", name: "Euro / US Dollar", category: "forex", precision: 5 },
