@@ -15,7 +15,7 @@ type Drawing = { id: number; tool: Exclude<DrawingTool, "cursor">; x1: number; y
 const WIDTH = 1000;
 const HEIGHT = 560;
 const PAD = { left: 12, right: 78, top: 28, bottom: 28 };
-const timeframes: ChartTimeframe[] = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"];
+const timeframes: ChartTimeframe[] = ["M1", "M3", "M5", "M15", "M30", "H1", "H4", "D1", "W1"];
 
 function pairFlags(symbol: string): string {
   const s = symbol.toUpperCase().replace(/[^A-Z]/g, "");
@@ -815,18 +815,13 @@ export function TradingChart({
           ))}
         </select>
 
-        <select
-          className="chart-tf-pill"
-          value={timeframe}
-          onChange={(e) => setTimeframe(e.target.value as ChartTimeframe)}
-          aria-label="Timeframe"
-        >
+        <div className="chart-timeframe-strip" role="group" aria-label="Chart timeframe">
           {timeframes.map((tf) => (
-            <option key={tf} value={tf}>
+            <button key={tf} type="button" className={`chart-timeframe-btn${timeframe === tf ? " active" : ""}`} aria-pressed={timeframe === tf} onClick={() => setTimeframe(tf)}>
               {tf}
-            </option>
+            </button>
           ))}
-        </select>
+        </div>
 
         <button
           type="button"
