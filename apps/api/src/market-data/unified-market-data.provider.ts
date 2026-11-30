@@ -246,7 +246,7 @@ export class UnifiedMarketDataProvider implements MarketDataProvider {
         return null;
       }
     }));
-    return rows.filter((row): row is MarketQuote => row !== null);
+    return rows.filter((row): row is NonNullable<typeof row> => row !== null);
   }
 
   private async getBinanceQuotes(): Promise<MarketQuote[]> {
