@@ -7,6 +7,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -139,12 +140,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    let active = true;
+    // Read browser storage after the deterministic server/client first render.
+    // This is an intentional external-store bootstrap, not derived component state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPreferences(readPreferences());
     setReady(true);
-    return () => {
-      active = false;
-    };
   }, []);
 
   useEffect(() => {
@@ -179,8 +179,14 @@ export function usePreferences(): ThemeContextValue {
   return context;
 }
 
+const subscribeHydration = () => () => {};
+const getHydratedSnapshot = () => true;
+const getServerHydratedSnapshot = () => false;
+
 export function useHydrated(): boolean {
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
-  return hydrated;
+  return useSyncExternalStore(
+    subscribeHydration,
+    getHydratedSnapshot,
+    getServerHydratedSnapshot,
+  );
 }
