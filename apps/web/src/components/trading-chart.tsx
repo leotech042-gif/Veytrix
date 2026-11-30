@@ -93,6 +93,8 @@ export function TradingChart({
   const [zoomX, setZoomX] = useState(1);
   const [zoomY, setZoomY] = useState(1);
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ distance: number; zoomX: number; zoomY: number } | null>(null);
 
   const symbol = selectedInstrument || initialInstrument || list[0]?.symbol || "";
   const drawingsKey = `veytrix:chart-drawings:v1:${symbol}:${timeframe}`;
@@ -256,6 +258,14 @@ export function TradingChart({
 
   const onPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointersRef.current.size >= 2) {
+      const points = Array.from(pointersRef.current.values());
+      pinchRef.current = { distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y), zoomX, zoomY };
+      dragRef.current = null;
+      setDraft(null);
+      return;
+    }
     const point = pointFromEvent(event);
     if (tool === "cursor") {
       dragRef.current = { x: event.clientX, y: event.clientY, panX, panY };
@@ -265,6 +275,17 @@ export function TradingChart({
   };
 
   const onPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (pointersRef.current.has(event.pointerId)) {
+      pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    }
+    if (pinchRef.current && pointersRef.current.size >= 2) {
+      const points = Array.from(pointersRef.current.values());
+      const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+      const factor = distance / Math.max(pinchRef.current.distance, 1);
+      setZoomX(Math.max(0.5, Math.min(8, pinchRef.current.zoomX * factor)));
+      setZoomY(Math.max(0.5, Math.min(8, pinchRef.current.zoomY * factor)));
+      return;
+    }
     if (dragRef.current) {
       const bounds = event.currentTarget.getBoundingClientRect();
       setPanX(dragRef.current.panX + ((event.clientX - dragRef.current.x) / bounds.width) * WIDTH);
@@ -277,8 +298,14 @@ export function TradingChart({
     setDraft((current) => (current ? { ...current, x2: point.x, y2: point.y } : null));
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (event: React.PointerEvent<SVGSVGElement>) => {
+    pointersRef.current.delete(event.pointerId);
+    pinchRef.current = null;
     dragRef.current = null;
+    if (pointersRef.current.size === 1 && tool === "cursor") {
+      const remaining = Array.from(pointersRef.current.values())[0];
+      dragRef.current = { x: remaining.x, y: remaining.y, panX, panY };
+    }
     if (draft) setDrawings((items) => [...items, draft]);
     setDraft(null);
   };
