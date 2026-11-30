@@ -32,6 +32,7 @@ export class DerivMarketDataProvider implements MarketDataProvider {
   private readonly quoteCacheDurationMs = 15_000;
   private cachedQuotes: MarketQuote[] = [];
   private quotesFetchedAt = 0;
+  private lastSuccessfulAt = 0;
 
   private readonly historyCache = new Map<
     string,
@@ -58,11 +59,22 @@ export class DerivMarketDataProvider implements MarketDataProvider {
   ];
 
   getStatus(): MarketDataStatus {
+    const fresh = this.lastSuccessfulAt > 0 &&
+      Date.now() - this.lastSuccessfulAt < 120_000;
+    if (!fresh) {
+      return {
+        state: "disconnected",
+        provider: "Deriv",
+        message: this.lastSuccessfulAt === 0
+          ? "Waiting for the first successful Deriv market-data response."
+          : "Deriv data is stale. Waiting for a fresh market-data response.",
+      };
+    }
     return {
       state: "connected",
       provider: "Deriv",
-      message: "Live market data from Deriv",
-      updatedAt: new Date().toISOString(),
+      message: "Market data verified from Deriv.",
+      updatedAt: new Date(this.lastSuccessfulAt).toISOString(),
       delayed: false,
     };
   }
@@ -91,6 +103,7 @@ export class DerivMarketDataProvider implements MarketDataProvider {
       if (quotes.length > 0) {
         this.cachedQuotes = quotes;
         this.quotesFetchedAt = Date.now();
+        this.lastSuccessfulAt = this.quotesFetchedAt;
       }
       return quotes.length > 0 ? quotes : this.cachedQuotes;
     } catch (err) {
@@ -126,7 +139,9 @@ export class DerivMarketDataProvider implements MarketDataProvider {
 
     try {
       const candles = await this.requestCandles(def.deriv, granularity, count);
-      this.historyCache.set(key, { at: Date.now(), candles });
+      const fetchedAt = Date.now();
+      this.historyCache.set(key, { at: fetchedAt, candles });
+      if (candles.length > 0) this.lastSuccessfulAt = fetchedAt;
       return candles;
     } catch (err) {
       this.logger.warn(
