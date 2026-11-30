@@ -65,8 +65,9 @@ export class DerivMarketDataProvider implements MarketDataProvider {
     // The UI checks status before requesting instruments and quotes. Probe the
     // provider here so the first status check can establish a real connection
     // instead of permanently blocking the first market-data request.
+    let quotes: readonly MarketQuote[] = [];
     try {
-      await this.getQuotes();
+      quotes = await this.getQuotes();
     } catch {
       // The disconnected status below reports the actual failed connection.
     }
@@ -74,7 +75,7 @@ export class DerivMarketDataProvider implements MarketDataProvider {
     const fresh =
       this.lastSuccessfulAt > 0 &&
       Date.now() - this.lastSuccessfulAt < 120_000;
-    if (!fresh) {
+    if (!fresh || quotes.length === 0) {
       return {
         state: "disconnected",
         provider: "Deriv",
@@ -84,12 +85,15 @@ export class DerivMarketDataProvider implements MarketDataProvider {
             : "Deriv data is stale. Waiting for a fresh market-data response.",
       };
     }
+    const delayed = quotes.every((quote) => quote.delayed === true);
     return {
       state: "connected",
       provider: "Deriv",
-      message: "Market data verified from Deriv.",
+      message: delayed
+        ? "Deriv is temporarily returning cached quotes."
+        : "Market data verified from Deriv.",
       updatedAt: new Date(this.lastSuccessfulAt).toISOString(),
-      delayed: false,
+      delayed,
     };
   }
 
