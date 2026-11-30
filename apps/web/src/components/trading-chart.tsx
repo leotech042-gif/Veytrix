@@ -63,12 +63,15 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
   const [error, setError] = useState("");
   const [tool, setTool] = useState<DrawingTool>("cursor");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const [drawingsReady, setDrawingsReady] = useState(false);
+  const loadedDrawingsKey = useRef("");
   const [draft, setDraft] = useState<Drawing | null>(null);
   const [showSma, setShowSma] = useState(false);
   const [showEma, setShowEma] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
 
   const symbol = selectedInstrument || initialInstrument || list[0]?.symbol || "";
+  const drawingsKey = `veytrix:chart-drawings:v1:${symbol}:${timeframe}`;
   const instrument = list.find((item) => item.symbol === symbol) ?? instruments.find((item) => item.symbol === symbol);
   const background = preferences.chartBackground || "#101722";
   const bullish = preferences.bullishColor || "#16c784";
@@ -109,6 +112,40 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
     const timer = window.setInterval(() => { void load(); }, 30_000);
     return () => window.clearInterval(timer);
   }, [load]);
+
+  useEffect(() => {
+    setDrawingsReady(false);
+    loadedDrawingsKey.current = "";
+    try {
+      const raw = localStorage.getItem(drawingsKey);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      const valid = Array.isArray(parsed)
+        ? parsed.filter((item): item is Drawing =>
+            typeof item === "object" &&
+            item !== null &&
+            typeof item.id === "number" &&
+            ["trend", "ray", "horizontal", "vertical", "rectangle", "fib"].includes(item.tool) &&
+            [item.x1, item.y1, item.x2, item.y2].every(
+              (value) => typeof value === "number" && Number.isFinite(value),
+            ),
+          )
+        : [];
+      setDrawings(valid);
+    } catch {
+      setDrawings([]);
+    }
+    loadedDrawingsKey.current = drawingsKey;
+    setDrawingsReady(true);
+  }, [drawingsKey]);
+
+  useEffect(() => {
+    if (!drawingsReady || loadedDrawingsKey.current !== drawingsKey) return;
+    try {
+      localStorage.setItem(drawingsKey, JSON.stringify(drawings));
+    } catch {
+      setError("Drawings could not be saved in this browser.");
+    }
+  }, [drawings, drawingsKey, drawingsReady]);
 
   useEffect(() => {
     const sync = () => setFullScreen(document.fullscreenElement === panelRef.current);
