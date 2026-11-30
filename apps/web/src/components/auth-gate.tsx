@@ -30,19 +30,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [ok, setOk] = useState(false);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const authed = isAuthenticated();
-      setOk(authed);
-      setReady(true);
-      if (!authed && pathname !== "/login") {
-        router.replace("/login");
-      }
-      if (authed && pathname === "/login") {
-        router.replace("/");
-      }
-    }, 0);
-
-    return () => window.clearTimeout(timer);
+    const authed = isAuthenticated();
+    setOk(authed);
+    setReady(true);
+    if (!authed && pathname !== "/login") {
+      router.replace("/login");
+    }
+    if (authed && pathname === "/login") {
+      router.replace("/");
+    }
   }, [pathname, router]);
 
   if (!ready) {

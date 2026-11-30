@@ -4,8 +4,6 @@ import helmet from "helmet";
 import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
-import { AlertsHub } from "./alerts/alerts.hub";
-import { MarketDataHub } from "./market-data/market-data.hub";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -28,10 +26,6 @@ async function bootstrap() {
 
   const port = Number(process.env.PORT ?? 4000);
   await app.listen(port);
-
-  const httpServer = app.getHttpServer();
-  app.get(AlertsHub).attach(httpServer);
-  app.get(MarketDataHub).attach(httpServer);
 }
 
 void bootstrap();

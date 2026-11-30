@@ -1,115 +1,34 @@
 # Veytrix
 
-**Institutional Automatic Trading AI**
-
-Veytrix is a TypeScript monorepo that delivers **market quotes, charts, and signals through one public API**.
-
-External developers and other apps should call **only the Veytrix API**. They never talk to the upstream data source directly.
-
-## Architecture (single source of truth)
-
-```
-Other apps / programmers
-        │
-        ▼
-  Veytrix Public API   ←── this is what you expose and document
-  REST  /api/market-data/*
-  WS    /ws/market
-  /api/signals/*
-        │
-        ▼
-  YahooMarketDataProvider (upstream, server-side only)
-```
-
-| Surface         | Comes from                          |
-|-----------------|-------------------------------------|
-| Market quotes   | Veytrix API / WebSocket → Yahoo     |
-| Chart candles   | Veytrix API → Yahoo Finance         |
-| Trading signals | Same candles via technical engine   |
-| Chart UI        | Native Veytrix SVG chart            |
-
-No Deriv. No TradingView widget. No client-side third-party chart data.
-
-## Public API (for other programmers)
-
-Base URL (local): `http://localhost:4000/api`  
-WebSocket (local): `ws://localhost:4000/ws/market`
-
-### REST
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/market-data/status` | Provider status (`provider: "Veytrix"`) |
-| GET | `/market-data/instruments` | List of tradeable symbols |
-| GET | `/market-data/quotes` | Latest quotes (bid/ask/last/change) |
-| GET | `/market-data/history?instrument=XAUUSD&timeframe=M5` | OHLC candles |
-| GET | `/signals` | Trading signals |
-| GET | `/signals/status` | Signal engine status |
-| GET | `/health` | API health |
-
-### WebSocket real-time quotes
-
-Connect to `ws://localhost:4000/ws/market` (or `wss://` in production).
-
-**Server → client**
-
-```json
-{ "type": "hello", "serverTime": 1730000000000, "path": "/ws/market" }
-{ "type": "quotes", "quotes": [ /* MarketQuote[] */ ], "serverTime": 1730000000000 }
-{ "type": "status", "state": "connected", "provider": "Veytrix", "message": "..." }
-{ "type": "pong", "serverTime": 1730000000000 }
-```
-
-**Client → server**
-
-```json
-{ "type": "ping" }
-{ "type": "subscribe", "instruments": ["EURUSD", "XAUUSD"] }
-```
-
-Omit `instruments` (or send empty) to receive all symbols. Quotes are pushed about every 15s (configurable via `MARKET_WS_INTERVAL_MS`). The dashboard uses this socket automatically and falls back to HTTP polling if the socket is down.
-
-Example:
-
-```bash
-curl "http://localhost:4000/api/market-data/quotes"
-# Live stream (requires websocat or similar)
-websocat ws://localhost:4000/ws/market
-```
-
-Supported timeframes: `M1`, `M3`, `M5`, `M15`, `M30`, `H1`, `H4`, `D1`, `W1`
+Veytrix is a forex dashboard foundation built as a TypeScript monorepo. The market-data API is intentionally unconfigured: the interface displays no prices until a licensed provider is selected, configured, and connected.
 
 ## Requirements
 
 - Node.js 20.9 or newer
-- Corepack + pnpm 12.16 or newer
+- Corepack and pnpm 12.16 or newer
 
 ## Getting started
 
-1. Copy `.env.example` → `apps/api/.env` and `apps/web/.env.local`
-2. No market-data API key required (Yahoo upstream is key-free)
-3. Optional: set `FINNHUB_API_KEY` for news / fundamentals
-4. Optional: `MARKET_WS_INTERVAL_MS=15000` (quote push interval)
-5. `corepack pnpm install`
-6. `corepack pnpm dev`
+1. Copy `.env.example` to `apps/web/.env.local` and `apps/api/.env`. Adjust `NEXT_PUBLIC_API_URL` and `WEB_ORIGIN` if your local ports differ. Set social URLs only to official profiles; unconfigured links are hidden.
+2. Install dependencies with `corepack pnpm install`.
+3. Start both apps with `corepack pnpm dev`.
 
-- Dashboard → http://localhost:3000  
-- API → http://localhost:4000/api  
-- Market WS → ws://localhost:4000/ws/market
+The dashboard runs at `http://localhost:3000`; the API runs at `http://localhost:4000/api`.
 
-## Chart (native Veytrix)
+## Current integration status
 
-- Candlesticks from Veytrix history API
-- Drawing tools: trend, ray, horizontal, vertical, rectangle, Fibonacci
-- SMA / EMA overlays
-- Signal levels (Entry / SL / TP)
-- Full-screen + screenshot to Signal Room
-- Persistent drawings (localStorage)
-- Clean mobile-style bottom nav
+- `GET /api/health` reports API availability.
+- `apps/api/src/app.module.ts` currently binds the Tiingo market-data adapter. It reports `unconfigured` unless `TIINGO_API_KEY` is set in the API environment.
+- `GET /api/market-data/instruments`, `/quotes`, and `/history?instrument=...&timeframe=...` use the configured adapter. Provider credentials remain server-side.
+- `apps/api/src/market-data/market-data-provider.ts` defines the provider adapter contract. Finnhub and mock adapter implementations also exist, but are not the adapter currently bound in `AppModule`.
+- The Charts page embeds TradingView's Advanced Chart widget and uses TradingView's own market data, independent of the configured API quote feed. Supported instruments are mapped to TradingView symbols where possible; confirm that the widget's data and terms meet your intended use.
+- If another provider is considered, confirm that its account/license permits the intended display and distribution. Never send provider keys in chat or commit them; use server-only configuration.
+- The Markets page is independent of broker login and is the quotes/watchlist surface. It only displays instruments and quote fields returned by a configured provider; the responsive mobile view uses quote cards.
+- The Charts page uses TradingView's hosted chart, including its built-in drawing tools, while the dashboard and Markets page continue to use the configured provider's quote data. Chart theme follows the app's resolved light/dark theme.
+- Appearance, chart preferences, and favourites are stored in browser local storage. They are not synced to a user account. Broker credentials are never stored there.
+- The dashboard is the only route that renders the site footer. Mobile navigation uses a bottom bar with a separate “More” menu.
+- X is configured from the supplied handle. Other social links remain hidden until official URLs are supplied.
+- Signals are unavailable unless a real analysis provider is configured. No demo signals are returned by the current API binding.
+- There is no database, authentication/session system, email-verification or password-reset delivery, broker connection, or order execution. Authentication requires a selected identity strategy, persistent database/session storage, and a transactional email service (or a hosted identity provider). Broker features require a separately selected broker and its public API documentation.
 
-## Notes
-
-- Upstream (Yahoo) is delayed / free-tier data — fine for analysis, not for HFT.
-- Credentials (if any future provider needs them) stay server-side only.
-- Rate-limited via NestJS Throttler (100 req / min by default).
-- No order execution / broker login yet.
+Provider credentials must remain server-side. Do not commit credentials or present sample values as live market data.
