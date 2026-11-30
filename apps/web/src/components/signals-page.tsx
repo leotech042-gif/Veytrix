@@ -93,6 +93,8 @@ export function SignalsPage() {
           timeframe: parsed.timeframe,
           capturedAt: parsed.capturedAt,
         });
+      } else {
+        localStorage.removeItem("veytrix:signal-chart-screenshot");
       }
     } catch {
       localStorage.removeItem("veytrix:signal-chart-screenshot");
