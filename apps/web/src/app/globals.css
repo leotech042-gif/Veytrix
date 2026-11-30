@@ -455,3 +455,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   .chart-icon-btn { min-width:36px; min-height:36px; }
   .chart-pair-select { max-width:112px; }
 }
+
+.chart-timeframe-strip { display:flex; align-items:center; gap:3px; flex:0 0 auto; overflow-x:auto; max-width:100%; scrollbar-width:none; }
+.chart-timeframe-strip::-webkit-scrollbar { display:none; }
+.chart-timeframe-btn { min-width:34px; min-height:34px; padding:0 8px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--text-secondary); font-size:11px; font-weight:700; cursor:pointer; touch-action:manipulation; }
+.chart-timeframe-btn.active { color:var(--accent); border-color:var(--accent-dim); background:color-mix(in srgb,var(--accent) 12%,var(--surface)); }
