@@ -167,6 +167,11 @@ export class DerivMarketDataProvider implements MarketDataProvider {
         if (discovered.length > 0) {
           // Keep the Veytrix catalogue bounded so quote refreshes stay within
           // Deriv's public API rate limits. The full discovery is not fabricated.
+          const preferredOrder = new Map(this.symbols.map((item, index) => [item.deriv, index]));
+          discovered.sort((a, b) =>
+            (preferredOrder.get(a.deriv) ?? Number.MAX_SAFE_INTEGER) -
+            (preferredOrder.get(b.deriv) ?? Number.MAX_SAFE_INTEGER),
+          );
           this.symbols = discovered.slice(0, 50);
         }
         this.symbolsLoadedAt = Date.now();
