@@ -202,8 +202,15 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
 
   const renderDrawing = (item: Drawing) => {
     const color = "#e4b45c";
-    if (item.tool === "horizontal") return <line key={item.id} x1={PAD.left} x2={WIDTH - PAD.right} y1={item.y1} y2={item.y1} stroke={color} strokeWidth="1.5" strokeDasharray="7 4" />;\n    if (item.tool === "vertical") return <line key={item.id} x1={item.x1} x2={item.x1} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke={color} strokeWidth="1.5" strokeDasharray="7 4" />;
-    if (item.tool === "trend" || item.tool === "ray") {\n      const dx = item.x2 - item.x1;\n      const dy = item.y2 - item.y1;\n      const endX = item.tool === "ray" && dx !== 0 ? WIDTH - PAD.right : item.x2;\n      const endY = item.tool === "ray" && dx !== 0 ? item.y1 + (dy / dx) * (endX - item.x1) : item.y2;\n      return <line key={item.id} x1={item.x1} y1={item.y1} x2={endX} y2={endY} stroke={color} strokeWidth="2" />;\n    }
+    if (item.tool === "horizontal") return <line key={item.id} x1={PAD.left} x2={WIDTH - PAD.right} y1={item.y1} y2={item.y1} stroke={color} strokeWidth="1.5" strokeDasharray="7 4" />;
+    if (item.tool === "vertical") return <line key={item.id} x1={item.x1} x2={item.x1} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke={color} strokeWidth="1.5" strokeDasharray="7 4" />;
+    if (item.tool === "trend" || item.tool === "ray") {
+      const dx = item.x2 - item.x1;
+      const dy = item.y2 - item.y1;
+      const endX = item.tool === "ray" && dx !== 0 ? WIDTH - PAD.right : item.x2;
+      const endY = item.tool === "ray" && dx !== 0 ? item.y1 + (dy / dx) * (endX - item.x1) : item.y2;
+      return <line key={item.id} x1={item.x1} y1={item.y1} x2={endX} y2={endY} stroke={color} strokeWidth="2" />;
+    }
     if (item.tool === "rectangle") return <rect key={item.id} x={Math.min(item.x1, item.x2)} y={Math.min(item.y1, item.y2)} width={Math.abs(item.x2 - item.x1)} height={Math.abs(item.y2 - item.y1)} fill={color} fillOpacity=".08" stroke={color} strokeWidth="1.5" />;
     const levels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
     return <g key={item.id}>{levels.map((level) => {
@@ -228,7 +235,8 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
             {item === "cursor" ? "↖" : item === "trend" ? "／" : item === "ray" ? "↗" : item === "horizontal" ? "―" : item === "vertical" ? "│" : item === "rectangle" ? "▱" : "F"}
           </button>
         ))}
-        <button type="button" className="chart-icon-btn" onClick={() => setDrawings((items) => items.slice(0, -1))} title="Undo drawing" aria-label="Undo drawing">↶</button>\n        <button type="button" className="chart-icon-btn" onClick={() => setDrawings([])} title="Clear drawings" aria-label="Clear drawings">⌫</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setDrawings((items) => items.slice(0, -1))} title="Undo drawing" aria-label="Undo drawing">↶</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setDrawings([])} title="Clear drawings" aria-label="Clear drawings">⌫</button>
         <button type="button" className="chart-icon-btn" onClick={() => void captureToSignalRoom()} title="Capture chart and open Signal Room" aria-label="Send chart screenshot to Signal Room">▣</button>
         <button type="button" className="chart-icon-btn" onClick={toggleFullscreen} aria-label="Toggle fullscreen">{fullScreen ? "✕" : "⛶"}</button>
       </div>
