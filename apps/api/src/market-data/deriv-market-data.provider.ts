@@ -89,8 +89,12 @@ export class DerivMarketDataProvider implements MarketDataProvider {
       displayName: s.name,
       category: s.category,
       pricePrecision: s.precision,
-      baseCurrency: s.display.slice(0, 3),
-      quoteCurrency: s.display.slice(3),
+      ...(s.category === "forex" || s.category === "metals" || s.category === "crypto"
+        ? {
+            baseCurrency: s.display.slice(0, 3),
+            quoteCurrency: s.display.slice(3),
+          }
+        : {}),
     }));
   }
 
