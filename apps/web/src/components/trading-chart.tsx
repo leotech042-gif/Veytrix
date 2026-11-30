@@ -33,6 +33,22 @@ function sma(values: number[], period: number): Array<number | null> {
   );
 }
 
+function rsi(values: number[], period = 14): Array<number | null> {
+  return values.map((_, index) => {
+    if (index < period) return null;
+    let gains = 0;
+    let losses = 0;
+    for (let cursor = index - period + 1; cursor <= index; cursor += 1) {
+      const delta = values[cursor] - values[cursor - 1];
+      if (delta > 0) gains += delta;
+      else losses -= delta;
+    }
+    if (losses === 0) return 100;
+    const strength = gains / losses;
+    return 100 - 100 / (1 + strength);
+  });
+}
+
 function bollinger(values: number[], period = 20, multiplier = 2) {
   const middle = sma(values, period);
   const upper = values.map((_, index) => {
@@ -85,6 +101,9 @@ export function TradingChart({
   const [showSma, setShowSma] = useState(false);
   const [showEma, setShowEma] = useState(false);
   const [showBollinger, setShowBollinger] = useState(false);
+  const [showRsi, setShowRsi] = useState(false);
+  const [showMacd, setShowMacd] = useState(false);
+  const [showVolume, setShowVolume] = useState(false);
   const [chartStyle, setChartStyle] = useState<ChartStyle>("candles");
   const [crosshair, setCrosshair] = useState<{ x: number; y: number } | null>(null);
   const [fullScreen, setFullScreen] = useState(false);
@@ -209,8 +228,12 @@ export function TradingChart({
   const range = Math.max(high - low, Math.abs(high) * 0.0001, 0.000001);
   const plotW = WIDTH - PAD.left - PAD.right;
   const plotH = HEIGHT - PAD.top - PAD.bottom;
+  const indicatorCount = Number(showRsi) + Number(showMacd);
+  const indicatorPanelHeight = indicatorCount * 76;
+  const volumePanelHeight = showVolume ? 44 : 0;
+  const pricePlotH = plotH - indicatorPanelHeight - volumePanelHeight;
 
-  const y = (price: number) => PAD.top + plotH / 2 + (((high + low) / 2 - price) / range) * plotH * zoomY + panY;
+  const y = (price: number) => PAD.top + pricePlotH / 2 + (((high + low) / 2 - price) / range) * pricePlotH * zoomY + panY;
   const x = (index: number) => PAD.left + (((index + 0.5) * plotW) / Math.max(candles.length, 1)) * zoomX + panX;
 
   const pathFor = (series: Array<number | null>) => {
@@ -228,6 +251,12 @@ export function TradingChart({
   const averageSma = sma(values, 20);
   const averageEma = ema(values, 20);
   const bands = bollinger(values, 20, 2);
+  const rsiValues = rsi(values, 14);
+  const macdFast = ema(values, 12);
+  const macdSlow = ema(values, 26);
+  const macdValues = macdFast.map((value, index) => value == null || macdSlow[index] == null ? null : value - macdSlow[index]!);
+  const macdSignal = ema(macdValues.map((value) => value ?? 0), 9);
+  const macdHistogram = macdValues.map((value, index) => value == null || macdSignal[index] == null ? null : value - macdSignal[index]!);
   const closePath = pathFor(values);
   const areaPath = closePath && candles.length
     ? `${closePath} L ${x(candles.length - 1)} ${HEIGHT - PAD.bottom} L ${x(0)} ${HEIGHT - PAD.bottom} Z`
@@ -585,8 +614,8 @@ export function TradingChart({
           <rect width={WIDTH} height={HEIGHT} fill={background} />
 
           {Array.from({ length: 6 }, (_, i) => {
-            const yy = PAD.top + (plotH * i) / 5;
-            const price = (high + low) / 2 - ((yy - PAD.top - plotH / 2 - panY) / (plotH * zoomY)) * range;
+            const yy = PAD.top + (pricePlotH * i) / 5;
+            const price = (high + low) / 2 - ((yy - PAD.top - pricePlotH / 2 - panY) / (pricePlotH * zoomY)) * range;
             return (
               <g key={i}>
                 <line
@@ -695,6 +724,45 @@ export function TradingChart({
             </g>
           ))}
 
+          {showRsi || showMacd ? (
+            <g>
+              {showRsi ? (() => {
+                const top = PAD.top + pricePlotH + 8;
+                const height = 60;
+                const path = rsiValues.flatMap((value, index) => value == null ? [] : [`${index === 0 || rsiValues[index - 1] == null ? "M" : "L"} ${x(index)} ${top + height - (value / 100) * height}`]).join(" ");
+                return <g>
+                  <line x1={PAD.left} x2={WIDTH - PAD.right} y1={top + height * .3} y2={top + height * .3} stroke="#64748b" strokeDasharray="3 4" />
+                  <line x1={PAD.left} x2={WIDTH - PAD.right} y1={top + height * .7} y2={top + height * .7} stroke="#64748b" strokeDasharray="3 4" />
+                  <path d={path} fill="none" stroke="#c4a574" strokeWidth="1.5" />
+                  <text x={PAD.left + 4} y={top + 10} fill="#c4a574" fontSize="10">RSI 14</text>
+                </g>;
+              })() : null}
+              {showMacd ? (() => {
+                const offset = PAD.top + pricePlotH + (showRsi ? 76 : 0) + 8;
+                const height = 60;
+                const maxAbs = Math.max(...macdHistogram.filter((v): v is number => v != null).map(Math.abs), 0.000001);
+                const path = macdSignal.flatMap((value, index) => value == null ? [] : [`${index === 0 || macdSignal[index - 1] == null ? "M" : "L"} ${x(index)} ${offset + height / 2 - (value / (maxAbs * 2)) * height}`]).join(" ");
+                return <g>
+                  <line x1={PAD.left} x2={WIDTH - PAD.right} y1={offset + height / 2} y2={offset + height / 2} stroke="#64748b" />
+                  {macdHistogram.map((value, index) => value == null ? null : <rect key={index} x={x(index) - 2} y={value >= 0 ? offset + height / 2 - (value / (maxAbs * 2)) * height : offset + height / 2} width="4" height={Math.max(1, Math.abs(value / (maxAbs * 2)) * height)} fill={value >= 0 ? bullish : bearish} />)}
+                  <path d={path} fill="none" stroke="#6f9cff" strokeWidth="1.2" />
+                  <text x={PAD.left + 4} y={offset + 10} fill="#6f9cff" fontSize="10">MACD 12 26 9</text>
+                </g>;
+              })() : null}
+            </g>
+          ) : null}
+          {showVolume ? (() => {
+            const top = HEIGHT - PAD.bottom - 40;
+            const maxVolume = Math.max(...candles.map((candle) => candle.volume ?? 0), 1);
+            return <g>
+              {candles.map((candle, index) => {
+                const volume = candle.volume ?? 0;
+                const height = (volume / maxVolume) * 34;
+                return <rect key={`vol-${candle.time}`} x={x(index) - 2} y={top + 34 - height} width="4" height={height} fill={candle.close >= candle.open ? bullish : bearish} fillOpacity=".55" />;
+              })}
+              <text x={PAD.left + 4} y={top + 9} fill={isLight ? "#64748b" : "#94a3b8"} fontSize="10">VOLUME</text>
+            </g>;
+          })() : null}
           {crosshair ? (
             <g pointerEvents="none" stroke={isLight ? "#64748b" : "#cbd5e1"} strokeWidth="1" strokeDasharray="3 4">
               <line x1={crosshair.x} x2={crosshair.x} y1={PAD.top} y2={HEIGHT - PAD.bottom} />
@@ -775,6 +843,9 @@ export function TradingChart({
           EMA
         </button>
         <button type="button" className={`chart-icon-btn${showBollinger ? " on" : ""}`} onClick={() => setShowBollinger((v) => !v)} title="Bollinger Bands">BB</button>
+        <button type="button" className={`chart-icon-btn${showRsi ? " on" : ""}`} onClick={() => setShowRsi((v) => !v)} title="Relative Strength Index">RSI</button>
+        <button type="button" className={`chart-icon-btn${showMacd ? " on" : ""}`} onClick={() => setShowMacd((v) => !v)} title="Moving Average Convergence Divergence">MACD</button>
+        <button type="button" className={`chart-icon-btn${showVolume ? " on" : ""}`} onClick={() => setShowVolume((v) => !v)} title="Volume">VOL</button>
         <select className="chart-tf-pill" value={chartStyle} onChange={(event) => setChartStyle(event.target.value as ChartStyle)} aria-label="Chart type">
           <option value="candles">Candles</option><option value="bars">Bars</option><option value="line">Line</option><option value="area">Area</option>
         </select>
