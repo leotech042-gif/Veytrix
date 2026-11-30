@@ -55,7 +55,9 @@ export class MassiveNewsProvider {
           category,
           publishedAt: row.published_utc,
           headline: row.title,
-          summary: row.description ?? "",
+          summary: category === "forex"
+            ? `Related market-proxy news (UUP/GLD ETFs), not direct forex macro coverage. ${row.description ?? ""}`.trim()
+            : row.description ?? "",
           source: row.publisher?.name ?? "Massive news feed",
           url: row.article_url,
           related: Array.isArray(row.tickers) ? row.tickers.join(", ") : "",
