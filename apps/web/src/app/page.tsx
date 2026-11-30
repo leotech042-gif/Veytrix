@@ -1,5 +1,6 @@
-import { Dashboard } from "@/components/dashboard";
+import { redirect } from "next/navigation";
 
+/** Chart is the core landing page */
 export default function Home() {
-  return <Dashboard />;
+  redirect("/charts");
 }
