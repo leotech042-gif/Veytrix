@@ -31,7 +31,7 @@ type CachedSignal = { at: number; signal: TradingSignal };
 export class TechnicalSignalProvider implements SignalProvider {
   private readonly logger = new Logger(TechnicalSignalProvider.name);
   private readonly signalCache = new Map<string, CachedSignal>();
-  private readonly signalCacheMs = 60_000;
+  private readonly signalCacheMs = 30_000;
 
   constructor(
     @Inject(MARKET_DATA_PROVIDER)
