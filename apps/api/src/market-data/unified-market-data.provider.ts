@@ -213,8 +213,9 @@ export class UnifiedMarketDataProvider implements MarketDataProvider {
         instrument: def.symbol,
         asOf: Number.isFinite(timestamp) && timestamp > 0
           ? new Date(timestamp).toISOString()
-          : new Date().toISOString(),
+          : new Date(0).toISOString(),
         last: +last.toFixed(def.precision),
+        delayed: !Number.isFinite(timestamp) || timestamp <= 0 || Date.now() - timestamp > 60_000,
         ...(validBid && { bid: +bid.toFixed(def.precision) }),
         ...(validAsk && { ask: +ask.toFixed(def.precision) }),
         ...(validBid && validAsk && ask >= bid && { spread: +(ask - bid).toFixed(def.precision) }),
@@ -239,8 +240,9 @@ export class UnifiedMarketDataProvider implements MarketDataProvider {
           instrument: def.symbol,
           asOf: Number.isFinite(timestamp) && timestamp > 0
             ? new Date(timestamp / 1_000_000).toISOString()
-            : new Date().toISOString(),
+            : new Date(0).toISOString(),
           last: +price.toFixed(def.precision),
+          delayed: !Number.isFinite(timestamp) || timestamp <= 0 || Date.now() - timestamp / 1_000_000 > 60_000,
         } satisfies MarketQuote;
       } catch {
         return null;
