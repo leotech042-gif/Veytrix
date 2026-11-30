@@ -98,7 +98,47 @@ export function SignalsPage() {
   }
 
   useEffect(() => {
-    void load();
+    let active = true;
+
+    const loadInitialSignals = async () => {
+      try {
+        const st = await getSignalStatus();
+        if (!active) return;
+        if (!isSignalStatus(st)) throw new Error("Invalid status");
+        setStatus(st);
+
+        if (st.state !== "connected") {
+          setSignals([]);
+          return;
+        }
+
+        const pairs =
+          marketFavorites.length > 0 ? marketFavorites : DEFAULT_PAIRS;
+        const raw = await getSignals({ favorites: pairs });
+        if (!active) return;
+        if (!Array.isArray(raw) || !raw.every(isTradingSignal)) {
+          setSignals([]);
+          return;
+        }
+        setSignals(sortSignals(raw));
+      } catch (e) {
+        if (!active) return;
+        setSignals([]);
+        setScanError(
+          e instanceof Error
+            ? e.message
+            : "Signal scan failed. Check that the Veytrix API is running.",
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    void loadInitialSignals();
+    return () => {
+      active = false;
+    };
+    // Load the initial room state once; manual rescans use the current favourites.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
