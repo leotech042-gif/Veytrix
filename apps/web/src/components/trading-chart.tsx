@@ -111,8 +111,9 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
   }, []);
 
   const values = candles.map((c) => c.close);
-  const high = candles.length ? Math.max(...candles.map((c) => c.high), signal?.takeProfit3 ?? -Infinity) : 1;
-  const low = candles.length ? Math.min(...candles.map((c) => c.low), signal?.stopLoss ?? Infinity) : 0;
+  const signalPrices = [signal?.entry, signal?.stopLoss, signal?.takeProfit1, signal?.takeProfit2, signal?.takeProfit3 ?? signal?.takeProfit].filter((value): value is number => value != null && Number.isFinite(value));
+  const high = candles.length ? Math.max(...candles.map((c) => c.high), ...signalPrices) : 1;
+  const low = candles.length ? Math.min(...candles.map((c) => c.low), ...signalPrices) : 0;
   const range = Math.max(high - low, Math.abs(high) * 0.0001, 0.000001);
   const plotW = WIDTH - PAD.left - PAD.right;
   const plotH = HEIGHT - PAD.top - PAD.bottom;
