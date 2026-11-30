@@ -22,6 +22,7 @@ import {
   getMarketStatus,
   MarketDataApiError,
 } from "@/lib/market-data-api";
+import { connectMarketSocket } from "@/lib/market-socket";
 
 const categories: { value: MarketCategory | "all"; label: string }[] = [
   { value: "all", label: "All markets" },
@@ -171,19 +172,85 @@ export function useMarketFeed(): MarketFeed {
     }
   }, []);
 
+  // Initial HTTP load (instruments + status + first quotes)
   useEffect(() => {
-    let active = true;
-    let timer: number | undefined;
+    void refresh();
+  }, [refresh]);
 
-    const poll = async () => {
-      if (active) await refresh();
-      if (active) timer = window.setTimeout(poll, 30_000);
+  // Live quotes via WebSocket; fall back to HTTP poll if socket is down
+  useEffect(() => {
+    let pollTimer: number | undefined;
+    let socketLive = false;
+
+    const startPoll = () => {
+      if (pollTimer !== undefined) return;
+      const loop = async () => {
+        await refresh();
+        pollTimer = window.setTimeout(loop, 30_000);
+      };
+      void loop();
     };
 
-    void poll();
+    const stopPoll = () => {
+      if (pollTimer !== undefined) {
+        window.clearTimeout(pollTimer);
+        pollTimer = undefined;
+      }
+    };
+
+    const disconnect = connectMarketSocket({
+      onOpen: () => {
+        socketLive = true;
+        stopPoll();
+      },
+      onClose: () => {
+        socketLive = false;
+        startPoll();
+      },
+      onError: () => {
+        socketLive = false;
+      },
+      onQuotes: (next) => {
+        if (!next.every(isQuote)) return;
+        setQuotes(next);
+        setQuoteError(null);
+        setLoading(false);
+        setRefreshing(false);
+      },
+      onStatus: (state, provider, message) => {
+        if (state === "connected" && provider) {
+          setStatus({
+            state: "connected",
+            provider,
+            message,
+            updatedAt: new Date().toISOString(),
+          });
+          setError(null);
+        } else if (state === "unconfigured") {
+          setStatus({
+            state: "unconfigured",
+            provider: null,
+            message,
+          });
+        } else if (state === "disconnected" && provider) {
+          setStatus({
+            state: "disconnected",
+            provider,
+            message,
+          });
+        }
+      },
+    });
+
+    // If WS does not open quickly, keep HTTP polling
+    const safety = window.setTimeout(() => {
+      if (!socketLive) startPoll();
+    }, 4_000);
+
     return () => {
-      active = false;
-      if (timer !== undefined) window.clearTimeout(timer);
+      window.clearTimeout(safety);
+      stopPoll();
+      disconnect();
     };
   }, [refresh]);
 
@@ -355,7 +422,9 @@ export function MarketWatch({
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<WatchTab>("watchlist");
   const [selectedSymbol, setSelectedSymbol] = useState("");
-  const [dailyHistory, setDailyHistory] = useState<Record<string, Pick<MarketCandle, "time" | "close">[]>>({});
+  const [dailyHistory, setDailyHistory] = useState<
+    Record<string, Pick<MarketCandle, "time" | "close">[]>
+  >({});
 
   const quoteBySymbol = useMemo(
     () =>
@@ -369,12 +438,17 @@ export function MarketWatch({
   );
 
   const counts = useMemo(() => {
-    const symbols = new Set(feed.instruments.map((item) => item.symbol.toUpperCase()));
+    const symbols = new Set(
+      feed.instruments.map((item) => item.symbol.toUpperCase()),
+    );
     return {
-      watchlist: favorites.filter((item) => symbols.has(item.toUpperCase())).length,
+      watchlist: favorites.filter((item) => symbols.has(item.toUpperCase()))
+        .length,
       all: feed.instruments.length,
-      metals: feed.instruments.filter((item) => item.category === "metals").length,
-      forex: feed.instruments.filter((item) => item.category === "forex").length,
+      metals: feed.instruments.filter((item) => item.category === "metals")
+        .length,
+      forex: feed.instruments.filter((item) => item.category === "forex")
+        .length,
     };
   }, [favorites, feed.instruments]);
 
@@ -413,8 +487,7 @@ export function MarketWatch({
         Pick<MarketCandle, "time" | "close">[],
       ])[] = [];
 
-      // Tiingo can rate-limit a burst of per-symbol history requests.
-      // Fetch small batches so every visible market gets a fair chance.
+      // Fetch history in small batches to avoid upstream rate limits.
       for (let index = 0; index < missing.length; index += 3) {
         if (!active) return;
         const batch = missing.slice(index, index + 3);
@@ -462,17 +535,23 @@ export function MarketWatch({
   }, [dailyHistory, feed.status?.state, filtered]);
 
   const currentRows = filtered.slice(0, 40);
-  const watchTitle = tab === "watchlist" ? "WATCHLIST" : tab === "all" ? "ALL MARKETS" : tab.toUpperCase();
+  const watchTitle =
+    tab === "watchlist"
+      ? "WATCHLIST"
+      : tab === "all"
+        ? "ALL MARKETS"
+        : tab.toUpperCase();
 
   function changePercent(instrument: MarketInstrument): number | null {
     const quote = quoteBySymbol.get(instrument.symbol.toUpperCase());
-    if (typeof quote?.changePercent === "number" && Number.isFinite(quote.changePercent)) {
+    if (
+      typeof quote?.changePercent === "number" &&
+      Number.isFinite(quote.changePercent)
+    ) {
       return quote.changePercent;
     }
     const candles = dailyHistory[instrument.symbol.toUpperCase()];
     if (!candles || candles.length < 2) return null;
-    // Compare the live quote with the most recent completed daily candle.
-    // On weekends/holidays the final available candle may already be complete.
     const lastCandle = candles[candles.length - 1];
     const lastStart = Date.parse(lastCandle.time);
     const quoteTime = Date.parse(quote?.asOf ?? "");
@@ -485,7 +564,13 @@ export function MarketWatch({
       : candles[candles.length - 2];
     const base = referenceCandle.close;
     const currentPrice = quote?.last ?? quote?.bid ?? quote?.ask;
-    if (currentPrice === undefined || !Number.isFinite(currentPrice) || !Number.isFinite(base) || base <= 0) return null;
+    if (
+      currentPrice === undefined ||
+      !Number.isFinite(currentPrice) ||
+      !Number.isFinite(base) ||
+      base <= 0
+    )
+      return null;
     return ((currentPrice - base) / base) * 100;
   }
 
@@ -495,7 +580,11 @@ export function MarketWatch({
   }
 
   return (
-    <section className={"watchlist-screen" + (compact ? " watchlist-compact" : "")}>
+    <section
+      className={
+        "watchlist-screen" + (compact ? " watchlist-compact" : "")
+      }
+    >
       <div className="watchlist-top">
         <label className="watchlist-search">
           <span aria-hidden="true">⌕</span>
@@ -507,19 +596,29 @@ export function MarketWatch({
             placeholder="Search symbol or name"
           />
           {search ? (
-            <button type="button" aria-label="Clear search" onClick={() => setSearch("")}>
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearch("")}
+            >
               ×
             </button>
           ) : null}
         </label>
 
-        <div className="watchlist-tabs" role="tablist" aria-label="Market categories">
-          {([
-            ["watchlist", "☆  Watchlist", counts.watchlist],
-            ["all", "All", counts.all],
-            ["metals", "Metals", counts.metals],
-            ["forex", "Forex", counts.forex],
-          ] as [WatchTab, string, number][]).map(([value, label, count]) => (
+        <div
+          className="watchlist-tabs"
+          role="tablist"
+          aria-label="Market categories"
+        >
+          {(
+            [
+              ["watchlist", "☆  Watchlist", counts.watchlist],
+              ["all", "All", counts.all],
+              ["metals", "Metals", counts.metals],
+              ["forex", "Forex", counts.forex],
+            ] as [WatchTab, string, number][]
+          ).map(([value, label, count]) => (
             <button
               key={value}
               type="button"
@@ -539,27 +638,45 @@ export function MarketWatch({
         <span>LAST · CHG%</span>
       </div>
 
-      {feed.error ? <div className="inline-error" role="alert">{feed.error}</div> : null}
+      {feed.error ? (
+        <div className="inline-error" role="alert">
+          {feed.error}
+        </div>
+      ) : null}
       {feed.instrumentError ? (
-        <div className="inline-error" role="alert">Instrument list unavailable: {feed.instrumentError}</div>
+        <div className="inline-error" role="alert">
+          Instrument list unavailable: {feed.instrumentError}
+        </div>
       ) : null}
       {feed.quoteError ? (
-        <div className="inline-error" role="alert">Latest quotes unavailable: {feed.quoteError}</div>
+        <div className="inline-error" role="alert">
+          Latest quotes unavailable: {feed.quoteError}
+        </div>
       ) : null}
 
       {feed.status?.state === "unconfigured" ? (
         <div className="watchlist-empty" role="status">
           <strong>No market data provider connected</strong>
-          <span>Connect a licensed provider to display real instruments and prices.</span>
+          <span>
+            Connect a licensed provider to display real instruments and prices.
+          </span>
           <Link href="/settings">Provider settings</Link>
         </div>
       ) : null}
       {feed.status?.state === "disconnected" ? (
-        <div className="watchlist-empty" role="status">{feed.status.message}</div>
+        <div className="watchlist-empty" role="status">
+          {feed.status.message}
+        </div>
       ) : null}
-      {feed.loading ? <div className="watchlist-empty" role="status">Loading market data…</div> : null}
+      {feed.loading ? (
+        <div className="watchlist-empty" role="status">
+          Loading market data…
+        </div>
+      ) : null}
 
-      {!feed.loading && feed.status?.state === "connected" && currentRows.length === 0 ? (
+      {!feed.loading &&
+      feed.status?.state === "connected" &&
+      currentRows.length === 0 ? (
         <div className="watchlist-empty" role="status">
           {search
             ? "No instruments match this search."
@@ -569,80 +686,92 @@ export function MarketWatch({
         </div>
       ) : null}
 
-      {currentRows.map((instrument) => {
-        const symbol = instrument.symbol.toUpperCase();
-        const quote = quoteBySymbol.get(symbol);
-        const last = quote?.last ?? quote?.bid ?? quote?.ask;
-        const values = (dailyHistory[symbol] ?? []).map((candle) => candle.close);
-        const change = changePercent(instrument);
-        const rising = values.length >= 2
-          ? values[values.length - 1] >= values[0]
-          : change !== null && change >= 0;
-        const path = sparklinePath(values);
-        const isFavorite = favorites.includes(instrument.symbol);
-        const price = last === undefined
-          ? "—"
-          : formatPrice(last, instrument);
+      <ul className="watchlist-list">
+        {currentRows.map((instrument) => {
+          const quote = quoteBySymbol.get(instrument.symbol.toUpperCase());
+          const last =
+            quote?.last ?? quote?.bid ?? quote?.ask ?? undefined;
+          const chg = changePercent(instrument);
+          const spark =
+            dailyHistory[instrument.symbol.toUpperCase()]?.map((c) => c.close) ??
+            [];
+          const isFav = favorites.includes(instrument.symbol);
+          const isSelected =
+            selectedSymbol.toUpperCase() === instrument.symbol.toUpperCase();
 
-        return (
-          <div
-            key={instrument.symbol}
-            className={"watchlist-row" + (selectedSymbol === symbol ? " selected" : "")}
-          >
-            <Link
-              href={"/charts?symbol=" + encodeURIComponent(instrument.symbol)}
-              className="watchlist-instrument"
-              onClick={() => setSelectedSymbol(symbol)}
-              aria-label={"Open " + instrument.symbol + " chart"}
+          return (
+            <li
+              key={instrument.symbol}
+              className={
+                "watchlist-row" +
+                (isSelected ? " selected" : "") +
+                (chg != null && chg >= 0 ? " up" : chg != null ? " down" : "")
+              }
             >
-              <WatchPairMark instrument={instrument} />
-              <span className="watchlist-instrument-copy">
-                <strong>{instrument.symbol}</strong>
-                <span>{instrument.displayName}</span>
-              </span>
-            </Link>
+              <button
+                type="button"
+                className="watchlist-star"
+                aria-label={isFav ? "Remove from watchlist" : "Add to watchlist"}
+                aria-pressed={isFav}
+                onClick={() => toggle(instrument.symbol)}
+              >
+                {isFav ? "★" : "☆"}
+              </button>
+              <Link
+                href={`/charts?symbol=${encodeURIComponent(instrument.symbol)}`}
+                className="watchlist-main"
+                onClick={() => setSelectedSymbol(instrument.symbol)}
+              >
+                <WatchPairMark instrument={instrument} />
+                <span className="watchlist-meta">
+                  <strong>{instrument.symbol}</strong>
+                  <span>{instrument.displayName}</span>
+                </span>
+                {spark.length > 1 ? (
+                  <svg
+                    className="watchlist-spark"
+                    viewBox="0 0 100 30"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d={sparklinePath(spark)}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                    />
+                  </svg>
+                ) : (
+                  <span className="watchlist-spark empty" />
+                )}
+                <span className="watchlist-price">
+                  <strong>
+                    {last !== undefined
+                      ? formatPrice(last, instrument)
+                      : "—"}
+                  </strong>
+                  <span
+                    className={
+                      chg != null && chg >= 0
+                        ? "chg up"
+                        : chg != null
+                          ? "chg down"
+                          : "chg"
+                    }
+                  >
+                    {formattedChange(chg)}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
 
-            <span className="watchlist-spark" aria-hidden="true">
-              {path ? (
-                <svg viewBox="0 0 100 32" preserveAspectRatio="none">
-                  <path d={path} className={rising ? "up" : "down"} />
-                </svg>
-              ) : (
-                <span className="watchlist-spark-empty">—</span>
-              )}
-            </span>
-
-            <span className="watchlist-price">
-              <strong>{price}</strong>
-              <span className={"watchlist-change" + (change === null ? "" : change >= 0 ? " positive" : " negative")}>
-                {formattedChange(change)}
-              </span>
-            </span>
-
-            <button
-              type="button"
-              className={"watchlist-favorite" + (isFavorite ? " active" : "")}
-              aria-label={(isFavorite ? "Remove " : "Add ") + instrument.symbol + " " + (isFavorite ? "from" : "to") + " watchlist"}
-              aria-pressed={isFavorite}
-              onClick={() => toggle(instrument.symbol)}
-            >
-              {isFavorite ? "★" : "☆"}
-            </button>
-          </div>
-        );
-      })}
-
-      {feed.status?.state === "connected" && feed.quotes.length > 0 ? (
-        <p className="watchlist-data-note">
-          Prices and candles are supplied by {feed.status.provider}.
-          {feed.status.delayed ? " Quotes are delayed." : ""}
-        </p>
-      ) : null}
       <div className="watchlist-footer">
-        <button type="button" onClick={feed.refresh} disabled={feed.refreshing}>
-          {feed.refreshing ? "Refreshing…" : "Refresh"}
-        </button>
-        <span>{feed.quotes.length} quotes · provider data only</span>
+        <span>
+          {feed.refreshing ? "Refreshing…" : feed.status?.provider ?? "Veytrix"}{" "}
+          · {feed.quotes.length} quotes · live via WebSocket when available
+        </span>
       </div>
     </section>
   );
