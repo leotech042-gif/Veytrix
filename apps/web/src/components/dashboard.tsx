@@ -1,140 +1,198 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { TradingSignal } from "@veytrix/shared";
 import { getSignals } from "@/lib/market-data-api";
-import { MarketWatch, useMarketFeed, useMarketFavorites } from "./market-watch";
+import { AiOrb } from "./ai-orb";
+import { useMarketFeed } from "./market-watch";
+
+const FLAG: Record<string, string> = {
+  EURUSD: "EU", GBPUSD: "GB", USDJPY: "US", XAUUSD: "XA",
+  AUDUSD: "AU", USDCAD: "CA", USDCHF: "CH", NZDUSD: "NZ",
+};
+
+function flagFor(symbol: string) {
+  return FLAG[symbol] ?? symbol.slice(0, 2);
+}
 
 export function Dashboard() {
   const feed = useMarketFeed();
-  const { favorites } = useMarketFavorites();
   const [signals, setSignals] = useState<TradingSignal[]>([]);
-  const [biasExpanded, setBiasExpanded] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanDone, setScanDone] = useState(false);
 
-  const loadSignals = useCallback(async () => {
+  const runScan = useCallback(async () => {
+    setScanning(true);
+    setScanDone(false);
     try {
-      const pairs =
-        favorites.length > 0
-          ? favorites.map((s) => s.toUpperCase())
-          : ["EURUSD", "GBPUSD", "XAUUSD"];
-      const list = await getSignals({ favorites: pairs });
-      setSignals(Array.isArray(list) ? list : []);
+      const favs = feed.instruments.slice(0, 8).map((i) => i.symbol);
+      const list = await getSignals({ favorites: favs.length ? favs : undefined });
+      setSignals(list);
+      setScanDone(true);
     } catch {
       setSignals([]);
+    } finally {
+      setScanning(false);
     }
-  }, [favorites]);
+  }, [feed.instruments]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadSignals();
-    }, 0);
+    if (feed.status?.state === "connected" && feed.instruments.length > 0) {
+      void runScan();
+    }
+  }, [feed.status?.state, feed.instruments.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    return () => window.clearTimeout(timer);
-  }, [loadSignals]);
+  const setups = signals.filter((s) => s.type === "setup");
+  const biases = signals.filter((s) => s.type === "bias");
+  const latestSetup = setups[0];
 
-  const topBias =
-    signals.find((signal) => signal.type === "bias") ?? signals[0];
+  const watchRows = useMemo(() => {
+    const bySym = new Map(feed.quotes.map((q) => [q.instrument, q]));
+    const preferred = ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD"];
+    const syms =
+      preferred.filter((s) => bySym.has(s)).length > 0
+        ? preferred.filter((s) => bySym.has(s) || feed.instruments.some((i) => i.symbol === s))
+        : feed.instruments.slice(0, 4).map((i) => i.symbol);
+    return syms.map((symbol) => {
+      const q = bySym.get(symbol);
+      const last = q?.last ?? q?.bid ?? q?.ask;
+      const name = feed.instruments.find((i) => i.symbol === symbol)?.displayName ?? symbol;
+      return { symbol, name, last, q };
+    });
+  }, [feed.quotes, feed.instruments]);
 
-
-  const connected = feed.status?.state === "connected";
+  const scanSummary = scanDone
+    ? `${setups.length} setup · ${biases.length} bias only`
+    : scanning
+      ? "Scanning…"
+      : "Tap to scan";
 
   return (
     <div className="home-screen">
-      <section className="feed-status-card">
-        <div className="feed-status-main">
-          <span className="feed-status-label">Market feed</span>
-          <strong className="feed-status-value">
-            {feed.loading
-              ? "…"
-              : connected
-                ? (feed.status?.provider ?? "Live")
-                : "Not linked"}
-          </strong>
-          <span className="feed-status-note">
-            {connected
-              ? feed.status?.delayed
-                ? "Delayed quotes"
-                : "Live · real data"
-              : "Start API + set TIINGO_API_KEY"}
-          </span>
+      <section className="home-balance-card">
+        <div className="home-balance-top">
+          <div>
+            <div className="home-balance-label">
+              {feed.status?.state === "connected" ? "LIVE FEED" : "MARKET FEED"}
+            </div>
+            <div className="home-balance-value">
+              {feed.loading
+                ? "…"
+                : feed.status?.state === "connected"
+                  ? feed.status.provider
+                  : "Not linked"}
+            </div>
+            <div className="home-balance-delta">
+              {feed.status?.state === "connected"
+                ? feed.status.delayed
+                  ? "Delayed quotes"
+                  : "Live · real data"
+                : "Connect provider in API env"}
+            </div>
+          </div>
+          <AiOrb
+            variant={scanning ? "scanning" : feed.status?.state === "connected" ? "idle" : "loading"}
+            size="md"
+          />
         </div>
-        <div className="feed-status-stats">
+        <div className="home-balance-stats">
           <div>
-            <span>Pairs</span>
-            <strong>{connected ? feed.instruments.length : "—"}</strong>
+            <span className="lbl">Pairs</span>
+            <span className="val">{feed.status?.state === "connected" ? feed.instruments.length : "—"}</span>
           </div>
           <div>
-            <span>Quotes</span>
-            <strong>{connected ? feed.quotes.length : "—"}</strong>
+            <span className="lbl">Quotes</span>
+            <span className="val">{feed.status?.state === "connected" ? feed.quotes.length : "—"}</span>
           </div>
           <div>
-            <span>Mode</span>
-            <strong>Live</strong>
+            <span className="lbl">Mode</span>
+            <span className="val">Live</span>
           </div>
+        </div>
+      </section>
+
+      <section className="home-section">
+        <div className="home-section-head">
+          <h2>Veytrix scan</h2>
+          {scanDone && <span className="pill-live">Live</span>}
+        </div>
+        <p className="home-section-sub">Watchlist · tap to inspect</p>
+        <div className="home-scan-card">
+          <div className="home-scan-row">
+            <div className="home-scan-icon">
+              <AiOrb variant={scanning ? "analyzing" : "idle"} size="sm" />
+            </div>
+            <div className="home-scan-copy">
+              <strong>
+                {scanDone
+                  ? `${Math.max(watchRows.length, setups.length + biases.length)} markets reviewed`
+                  : scanning
+                    ? "Scanning markets…"
+                    : "Ready to scan"}
+              </strong>
+              <span>{scanSummary}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="home-scan-btn"
+            onClick={() => void runScan()}
+            disabled={scanning || feed.status?.state !== "connected"}
+          >
+            {scanning ? "Scanning…" : scanDone ? "Run scan again" : "Run scan"}
+          </button>
         </div>
       </section>
 
       <section className="home-section">
         <div className="home-section-head">
           <h2>Watchlist</h2>
-          <Link href="/markets" className="home-link">
-            Manage
-          </Link>
+          <Link href="/charts" className="home-link">Open chart</Link>
         </div>
         <div className="home-watch-list">
-          <MarketWatch feed={feed} favoritesOnly compact />
+          {watchRows.length === 0 && <div className="home-empty">No quotes yet</div>}
+          {watchRows.map((row) => (
+            <Link key={row.symbol} href={`/charts?symbol=${encodeURIComponent(row.symbol)}`} className="home-watch-row">
+              <span className="home-flag">{flagFor(row.symbol)}</span>
+              <span className="home-watch-meta">
+                <strong>{row.symbol}</strong>
+                <span>{row.name}</span>
+              </span>
+              <span className="home-watch-px">
+                <strong>
+                  {row.last != null ? row.last.toLocaleString(undefined, { maximumFractionDigits: 5 }) : "—"}
+                </strong>
+              </span>
+            </Link>
+          ))}
         </div>
       </section>
 
       <section className="home-section">
         <div className="home-section-head">
-          <h2>Bias</h2>
-          <Link href="/signals" className="home-link">
-            View all
-          </Link>
+          <h2>Latest signal</h2>
+          <Link href="/signals" className="home-link">Signal room</Link>
         </div>
-        {topBias ? (
-          <div className="sig-bias-item home-bias-item">
-            <button
-              type="button"
-              className="sig-bias-row"
-              aria-expanded={biasExpanded}
-              aria-controls="home-bias-details"
-              onClick={() => setBiasExpanded((value) => !value)}
-            >
-              <span
-                className={"sig-bias-dot " + (topBias.direction === "bullish" ? "up" : topBias.direction === "bearish" ? "down" : "")}
-              />
+        {latestSetup ? (
+          <Link href="/signals" className="home-signal-card">
+            <span className="home-signal-ico">↗</span>
+            <span className="home-signal-body">
+              <strong>
+                {latestSetup.instrument} ·{" "}
+                {latestSetup.direction === "bullish" ? "BUY" : latestSetup.direction === "bearish" ? "SELL" : "BIAS"}
+              </strong>
               <span>
-                <strong>
-                  {topBias.instrument} ·{" "}
-                  {topBias.direction === "bullish"
-                    ? "Bullish bias"
-                    : topBias.direction === "bearish"
-                      ? "Bearish bias"
-                      : "Neutral bias"}{" "}
-                  · {topBias.confidence}%
-                </strong>
-                <span>{topBias.summary}</span>
+                {latestSetup.timeframe}
+                {latestSetup.riskReward ? ` · 1:${latestSetup.riskReward} RR` : ""}
               </span>
-              <span className={"chevron" + (biasExpanded ? " expanded" : "")}>›</span>
-            </button>
-            {biasExpanded ? (
-              <div className="sig-bias-expanded" id="home-bias-details">
-                <div>
-                  <strong>Technical</strong>
-                  <p>{topBias.technicalExplanation || topBias.summary}</p>
-                </div>
-                <div>
-                  <strong>Fundamental</strong>
-                  <p>{topBias.fundamentalExplanation || "No confirmed recent fundamental direction is available for this pair."}</p>
-                </div>
-              </div>
-            ) : null}
-          </div>
+            </span>
+            <span className="home-signal-chevron">›</span>
+          </Link>
         ) : (
-          <div className="home-empty">No bias right now</div>
+          <div className="home-empty">
+            {feed.status?.state === "connected" ? "No setup right now" : "Connect a provider"}
+          </div>
         )}
       </section>
     </div>

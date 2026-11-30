@@ -2,9 +2,6 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { SectionPage } from "@/components/section-pages";
 
-// This route is intentionally gated until the client-side session check completes.
-export const instant = false;
-
 const sections = new Set([
   "markets",
   "terminal",
@@ -47,12 +44,12 @@ async function WorkspaceSectionContent({
   params: Promise<{ section: string }>;
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const { section } = await params;
+  const [{ section }, { symbol }] = await Promise.all([params, searchParams]);
   if (!sections.has(section)) notFound();
-
-  const sp = await searchParams;
-  const symbolRaw = sp?.symbol;
-  const symbol = Array.isArray(symbolRaw) ? symbolRaw[0] ?? "" : symbolRaw ?? "";
-
-  return <SectionPage section={section} symbol={symbol} />;
+  return (
+    <SectionPage
+      section={section}
+      symbol={typeof symbol === "string" ? symbol : ""}
+    />
+  );
 }
