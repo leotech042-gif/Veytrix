@@ -257,7 +257,13 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           </main>
         </div>
 
-        <nav className="mobile-bottom-nav mt5-nav" aria-label="Primary">
+        <div className="mobile-nav-dock">
+          <Link href="/" className="mobile-home-return" aria-label="Return to Veytrix home" title="Home">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          </Link>
+          <nav className="mobile-bottom-nav mt5-nav" aria-label="Primary">
           {bottomNav.map((item) => {
             const active = pathname.startsWith(item.href);
             const isChart = item.href === "/charts";
@@ -275,7 +281,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               </Link>
             );
           })}
-        </nav>
+          </nav>
+        </div>
       </div>
     </div>
   );
