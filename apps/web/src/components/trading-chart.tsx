@@ -5,17 +5,17 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { ChartTimeframe, MarketCandle, MarketInstrument, TradingSignal } from "@veytrix/shared";
 import { getMarketHistory, getSignals } from "@/lib/market-data-api";
-import { useMarketFavorites } from "./market-watch";
 import { usePreferences } from "./theme-provider";
 import { VeytrixLoader } from "./veytrix-loader";
 
 type DrawingTool = "cursor" | "trend" | "ray" | "horizontal" | "vertical" | "rectangle" | "fib";
+type ChartStyle = "candles" | "bars" | "line" | "area";
 type Drawing = { id: number; tool: Exclude<DrawingTool, "cursor">; x1: number; y1: number; x2: number; y2: number };
 
 const WIDTH = 1000;
 const HEIGHT = 560;
 const PAD = { left: 12, right: 78, top: 28, bottom: 28 };
-const timeframes: ChartTimeframe[] = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"];
+const timeframes: ChartTimeframe[] = ["M1", "M3", "M5", "M15", "M30", "H1", "H4", "D1", "W1"];
 
 function pairFlags(symbol: string): string {
   const s = symbol.toUpperCase().replace(/[^A-Z]/g, "");
@@ -31,6 +31,34 @@ function sma(values: number[], period: number): Array<number | null> {
       ? null
       : values.slice(index + 1 - period, index + 1).reduce((a, b) => a + b, 0) / period,
   );
+}
+
+function rsi(values: number[], period = 14): Array<number | null> {
+  return values.map((_, index) => {
+    if (index < period) return null;
+    let gains = 0;
+    let losses = 0;
+    for (let cursor = index - period + 1; cursor <= index; cursor += 1) {
+      const delta = values[cursor] - values[cursor - 1];
+      if (delta > 0) gains += delta;
+      else losses -= delta;
+    }
+    if (losses === 0) return 100;
+    const strength = gains / losses;
+    return 100 - 100 / (1 + strength);
+  });
+}
+
+function bollinger(values: number[], period = 20, multiplier = 2) {
+  const middle = sma(values, period);
+  const upper = values.map((_, index) => {
+    if (index + 1 < period || middle[index] == null) return null;
+    const window = values.slice(index + 1 - period, index + 1);
+    const variance = window.reduce((sum, value) => sum + (value - middle[index]!) ** 2, 0) / period;
+    return middle[index]! + Math.sqrt(variance) * multiplier;
+  });
+  const lower = upper.map((value, index) => value == null ? null : 2 * middle[index]! - value);
+  return { upper, middle, lower };
 }
 
 function ema(values: number[], period: number): Array<number | null> {
@@ -56,14 +84,9 @@ export function TradingChart({
   const panelRef = useRef<HTMLElement>(null);
   const router = useRouter();
   const svgRef = useRef<SVGSVGElement>(null);
-  const { favorites } = useMarketFavorites();
   const { preferences } = usePreferences();
 
-  const list = useMemo(() => {
-    const preferred = favorites.map((s) => s.toUpperCase());
-    const filtered = instruments.filter((item) => preferred.includes(item.symbol.toUpperCase()));
-    return filtered.length ? filtered : instruments;
-  }, [instruments, favorites]);
+  const list = useMemo(() => instruments, [instruments]);
 
   const [selectedInstrument, setSelectedInstrument] = useState(initialInstrument);
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("M5");
@@ -77,7 +100,20 @@ export function TradingChart({
   const [draft, setDraft] = useState<Drawing | null>(null);
   const [showSma, setShowSma] = useState(false);
   const [showEma, setShowEma] = useState(false);
+  const [showBollinger, setShowBollinger] = useState(false);
+  const [showRsi, setShowRsi] = useState(false);
+  const [showMacd, setShowMacd] = useState(false);
+  const [showVolume, setShowVolume] = useState(false);
+  const [chartStyle, setChartStyle] = useState<ChartStyle>("candles");
+  const [crosshair, setCrosshair] = useState<{ x: number; y: number } | null>(null);
   const [fullScreen, setFullScreen] = useState(false);
+  const [panX, setPanX] = useState(0);
+  const [panY, setPanY] = useState(0);
+  const [zoomX, setZoomX] = useState(1);
+  const [zoomY, setZoomY] = useState(1);
+  const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ distance: number; zoomX: number; zoomY: number } | null>(null);
 
   const symbol = selectedInstrument || initialInstrument || list[0]?.symbol || "";
   const drawingsKey = `veytrix:chart-drawings:v1:${symbol}:${timeframe}`;
@@ -192,9 +228,13 @@ export function TradingChart({
   const range = Math.max(high - low, Math.abs(high) * 0.0001, 0.000001);
   const plotW = WIDTH - PAD.left - PAD.right;
   const plotH = HEIGHT - PAD.top - PAD.bottom;
+  const indicatorCount = Number(showRsi) + Number(showMacd);
+  const indicatorPanelHeight = indicatorCount * 76;
+  const volumePanelHeight = showVolume ? 44 : 0;
+  const pricePlotH = plotH - indicatorPanelHeight - volumePanelHeight;
 
-  const y = (price: number) => PAD.top + ((high - price) / range) * plotH;
-  const x = (index: number) => PAD.left + ((index + 0.5) * plotW) / Math.max(candles.length, 1);
+  const y = (price: number) => PAD.top + pricePlotH / 2 + (((high + low) / 2 - price) / range) * pricePlotH * zoomY + panY;
+  const x = (index: number) => PAD.left + (((index + 0.5) * plotW) / Math.max(candles.length, 1)) * zoomX + panX;
 
   const pathFor = (series: Array<number | null>) => {
     let started = false;
@@ -210,7 +250,22 @@ export function TradingChart({
 
   const averageSma = sma(values, 20);
   const averageEma = ema(values, 20);
+  const bands = bollinger(values, 20, 2);
+  const rsiValues = rsi(values, 14);
+  const macdFast = ema(values, 12);
+  const macdSlow = ema(values, 26);
+  const macdValues = macdFast.map((value, index) => value == null || macdSlow[index] == null ? null : value - macdSlow[index]!);
+  const macdSignal = ema(macdValues.map((value) => value ?? 0), 9).map((value, index) => macdValues[index] == null ? null : value);
+  const macdHistogram = macdValues.map((value, index) => value == null || macdSignal[index] == null ? null : value - macdSignal[index]!);
+  const closePath = pathFor(values);
+  const areaPath = closePath && candles.length
+    ? `${closePath} L ${x(candles.length - 1)} ${PAD.top + pricePlotH} L ${x(0)} ${PAD.top + pricePlotH} Z`
+    : "";
 
+  const crosshairIndex = crosshair && candles.length
+    ? Math.max(0, Math.min(candles.length - 1, Math.round(((crosshair.x - PAD.left - panX) / (zoomX * plotW)) * candles.length - 0.5)))
+    : -1;
+  const hoverCandle = crosshairIndex >= 0 ? candles[crosshairIndex] : null;
   const lastClose = candles.length ? candles[candles.length - 1].close : null;
   const prevClose = candles.length > 1 ? candles[candles.length - 2].close : null;
   const change =
@@ -231,22 +286,68 @@ export function TradingChart({
   };
 
   const onPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
-    if (tool === "cursor") return;
     event.currentTarget.setPointerCapture(event.pointerId);
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointersRef.current.size >= 2) {
+      const points = Array.from(pointersRef.current.values());
+      pinchRef.current = { distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y), zoomX, zoomY };
+      dragRef.current = null;
+      setDraft(null);
+      return;
+    }
     const point = pointFromEvent(event);
+    if (tool === "cursor") {
+      dragRef.current = { x: event.clientX, y: event.clientY, panX, panY };
+      return;
+    }
     setDraft({ id: Date.now(), tool, x1: point.x, y1: point.y, x2: point.x, y2: point.y });
   };
 
   const onPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
-    if (!draft) return;
+    if (pointersRef.current.has(event.pointerId)) {
+      pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    }
+    if (pinchRef.current && pointersRef.current.size >= 2) {
+      const points = Array.from(pointersRef.current.values());
+      const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+      const factor = distance / Math.max(pinchRef.current.distance, 1);
+      setZoomX(Math.max(0.5, Math.min(8, pinchRef.current.zoomX * factor)));
+      setZoomY(Math.max(0.5, Math.min(8, pinchRef.current.zoomY * factor)));
+      return;
+    }
+    if (dragRef.current) {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      setPanX(dragRef.current.panX + ((event.clientX - dragRef.current.x) / bounds.width) * WIDTH);
+      setPanY(dragRef.current.panY + ((event.clientY - dragRef.current.y) / bounds.height) * HEIGHT);
+      return;
+    }
     const point = pointFromEvent(event);
+    setCrosshair(point);
+    if (!draft) return;
     setDraft((current) => (current ? { ...current, x2: point.x, y2: point.y } : null));
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (event: React.PointerEvent<SVGSVGElement>) => {
+    pointersRef.current.delete(event.pointerId);
+    pinchRef.current = null;
+    dragRef.current = null;
+    if (pointersRef.current.size === 1 && tool === "cursor") {
+      const remaining = Array.from(pointersRef.current.values())[0];
+      dragRef.current = { x: remaining.x, y: remaining.y, panX, panY };
+    }
     if (draft) setDrawings((items) => [...items, draft]);
     setDraft(null);
   };
+
+  const onChartWheel = (event: React.WheelEvent<SVGSVGElement>) => {
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.12 : 0.89;
+    if (event.shiftKey) setZoomY((value) => Math.max(0.5, Math.min(8, value * factor)));
+    else if (event.ctrlKey || event.metaKey) setZoomY((value) => Math.max(0.5, Math.min(8, value * factor)));
+    else setZoomX((value) => Math.max(0.5, Math.min(8, value * factor)));
+  };
+
+  const resetChartView = () => { setPanX(0); setPanY(0); setZoomX(1); setZoomY(1); };
 
   const captureToSignalRoom = async () => {
     const svg = svgRef.current;
@@ -431,7 +532,7 @@ export function TradingChart({
             color: loading ? "var(--muted)" : error ? "var(--danger)" : "var(--accent)",
           }}
         >
-          {loading ? "SYNC" : error ? "OFF" : "LIVE"}
+          {loading ? "SYNC" : error ? "OFF" : "API CONNECTED"}
         </span>
       </div>
 
@@ -505,13 +606,16 @@ export function TradingChart({
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          style={{ background }}
+          onPointerCancel={onPointerUp}
+          onPointerLeave={() => setCrosshair(null)}
+          onWheel={onChartWheel}
+          style={{ background, touchAction: "none", cursor: tool === "cursor" ? "grab" : "crosshair" }}
         >
           <rect width={WIDTH} height={HEIGHT} fill={background} />
 
           {Array.from({ length: 6 }, (_, i) => {
-            const yy = PAD.top + (plotH * i) / 5;
-            const price = high - (range * i) / 5;
+            const yy = PAD.top + (pricePlotH * i) / 5;
+            const price = (high + low) / 2 - ((yy - PAD.top - pricePlotH / 2 - panY) / (pricePlotH * zoomY)) * range;
             return (
               <g key={i}>
                 <line
@@ -534,28 +638,28 @@ export function TradingChart({
             );
           })}
 
-          {candles.map((candle, index) => {
+          {chartStyle === "line" || chartStyle === "area" ? (
+            <g>
+              {chartStyle === "area" ? (
+                <path d={areaPath} fill={bullish} fillOpacity=".12" stroke="none" />
+              ) : null}
+              <path d={closePath} fill="none" stroke={bullish} strokeWidth="2" />
+            </g>
+          ) : candles.map((candle, index) => {
             const xx = x(index);
-            const bodyW = Math.max(2, Math.min(8, (plotW / candles.length) * 0.7));
+            const bodyW = Math.max(2, Math.min(16, (plotW / candles.length) * 0.7 * zoomX));
             const up = candle.close >= candle.open;
             const color = up ? bullish : bearish;
-            return (
+            return chartStyle === "bars" ? (
+              <g key={candle.time} stroke={color} strokeWidth="1.4">
+                <line x1={xx} x2={xx} y1={y(candle.high)} y2={y(candle.low)} />
+                <line x1={xx - bodyW} x2={xx} y1={y(candle.open)} y2={y(candle.open)} />
+                <line x1={xx} x2={xx + bodyW} y1={y(candle.close)} y2={y(candle.close)} />
+              </g>
+            ) : (
               <g key={candle.time}>
-                <line
-                  x1={xx}
-                  x2={xx}
-                  y1={y(candle.high)}
-                  y2={y(candle.low)}
-                  stroke={color}
-                  strokeWidth="1.2"
-                />
-                <rect
-                  x={xx - bodyW / 2}
-                  y={Math.min(y(candle.open), y(candle.close))}
-                  width={bodyW}
-                  height={Math.max(1.4, Math.abs(y(candle.open) - y(candle.close)))}
-                  fill={color}
-                />
+                <line x1={xx} x2={xx} y1={y(candle.high)} y2={y(candle.low)} stroke={color} strokeWidth="1.2" />
+                <rect x={xx - bodyW / 2} y={Math.min(y(candle.open), y(candle.close))} width={bodyW} height={Math.max(1.4, Math.abs(y(candle.open) - y(candle.close)))} fill={color} />
               </g>
             );
           })}
@@ -565,6 +669,11 @@ export function TradingChart({
           ) : null}
           {showEma ? (
             <path d={pathFor(averageEma)} fill="none" stroke="#6f9cff" strokeWidth="1.8" />
+          ) : null}
+          {showBollinger ? (
+            <g fill="none" stroke="#a78bfa" strokeWidth="1.2" strokeDasharray="4 3">
+              <path d={pathFor(bands.upper)} /><path d={pathFor(bands.middle)} /><path d={pathFor(bands.lower)} />
+            </g>
           ) : null}
 
           {signal?.entry != null ? (
@@ -615,9 +724,59 @@ export function TradingChart({
             </g>
           ))}
 
+          {showRsi || showMacd ? (
+            <g>
+              {showRsi ? (() => {
+                const top = PAD.top + pricePlotH + 8;
+                const height = 60;
+                const path = rsiValues.flatMap((value, index) => value == null ? [] : [`${index === 0 || rsiValues[index - 1] == null ? "M" : "L"} ${x(index)} ${top + height - (value / 100) * height}`]).join(" ");
+                return <g>
+                  <line x1={PAD.left} x2={WIDTH - PAD.right} y1={top + height * .3} y2={top + height * .3} stroke="#64748b" strokeDasharray="3 4" />
+                  <line x1={PAD.left} x2={WIDTH - PAD.right} y1={top + height * .7} y2={top + height * .7} stroke="#64748b" strokeDasharray="3 4" />
+                  <path d={path} fill="none" stroke="#c4a574" strokeWidth="1.5" />
+                  <text x={PAD.left + 4} y={top + 10} fill="#c4a574" fontSize="10">RSI 14</text>
+                </g>;
+              })() : null}
+              {showMacd ? (() => {
+                const offset = PAD.top + pricePlotH + (showRsi ? 76 : 0) + 8;
+                const height = 60;
+                const maxAbs = Math.max(...macdHistogram.filter((v): v is number => v != null).map(Math.abs), 0.000001);
+                const path = macdSignal.flatMap((value, index) => value == null ? [] : [`${index === 0 || macdSignal[index - 1] == null ? "M" : "L"} ${x(index)} ${offset + height / 2 - (value / (maxAbs * 2)) * height}`]).join(" ");
+                return <g>
+                  <line x1={PAD.left} x2={WIDTH - PAD.right} y1={offset + height / 2} y2={offset + height / 2} stroke="#64748b" />
+                  {macdHistogram.map((value, index) => value == null ? null : <rect key={index} x={x(index) - 2} y={value >= 0 ? offset + height / 2 - (value / (maxAbs * 2)) * height : offset + height / 2} width="4" height={Math.max(1, Math.abs(value / (maxAbs * 2)) * height)} fill={value >= 0 ? bullish : bearish} />)}
+                  <path d={path} fill="none" stroke="#6f9cff" strokeWidth="1.2" />
+                  <text x={PAD.left + 4} y={offset + 10} fill="#6f9cff" fontSize="10">MACD 12 26 9</text>
+                </g>;
+              })() : null}
+            </g>
+          ) : null}
+          {showVolume ? (() => {
+            const top = HEIGHT - PAD.bottom - 40;
+            const maxVolume = Math.max(...candles.map((candle) => candle.volume ?? 0), 1);
+            return <g>
+              {candles.map((candle, index) => {
+                const volume = candle.volume ?? 0;
+                const height = (volume / maxVolume) * 34;
+                return <rect key={`vol-${candle.time}`} x={x(index) - 2} y={top + 34 - height} width="4" height={height} fill={candle.close >= candle.open ? bullish : bearish} fillOpacity=".55" />;
+              })}
+              <text x={PAD.left + 4} y={top + 9} fill={isLight ? "#64748b" : "#94a3b8"} fontSize="10">VOLUME</text>
+            </g>;
+          })() : null}
+          {crosshair ? (
+            <g pointerEvents="none" stroke={isLight ? "#64748b" : "#cbd5e1"} strokeWidth="1" strokeDasharray="3 4">
+              <line x1={crosshair.x} x2={crosshair.x} y1={PAD.top} y2={HEIGHT - PAD.bottom} />
+              <line x1={PAD.left} x2={WIDTH - PAD.right} y1={crosshair.y} y2={crosshair.y} />
+            </g>
+          ) : null}
           {drawings.map(renderDrawing)}
           {draft ? renderDrawing(draft) : null}
 
+          {hoverCandle ? (
+            <text x={PAD.left + 180} y={18} fill={isLight ? "#334155" : "#cbd5e1"} fontSize="11">
+              O {hoverCandle.open.toFixed(precision)}  H {hoverCandle.high.toFixed(precision)}  L {hoverCandle.low.toFixed(precision)}  C {hoverCandle.close.toFixed(precision)}
+            </text>
+          ) : null}
           {signal ? (
             <text
               x={PAD.left}
@@ -645,6 +804,7 @@ export function TradingChart({
           onChange={(e) => {
             setSelectedInstrument(e.target.value);
             setDrawings([]);
+            resetChartView();
           }}
           aria-label="Instrument"
         >
@@ -655,18 +815,13 @@ export function TradingChart({
           ))}
         </select>
 
-        <select
-          className="chart-tf-pill"
-          value={timeframe}
-          onChange={(e) => setTimeframe(e.target.value as ChartTimeframe)}
-          aria-label="Timeframe"
-        >
+        <div className="chart-timeframe-strip" role="group" aria-label="Chart timeframe">
           {timeframes.map((tf) => (
-            <option key={tf} value={tf}>
+            <button key={tf} type="button" className={`chart-timeframe-btn${timeframe === tf ? " active" : ""}`} aria-pressed={timeframe === tf} onClick={() => setTimeframe(tf)}>
               {tf}
-            </option>
+            </button>
           ))}
-        </select>
+        </div>
 
         <button
           type="button"
@@ -682,9 +837,21 @@ export function TradingChart({
         >
           EMA
         </button>
-        <button type="button" className="chart-icon-btn" onClick={() => void load()} aria-label="Refresh">
-          ↻
-        </button>
+        <button type="button" className={`chart-icon-btn${showBollinger ? " on" : ""}`} onClick={() => setShowBollinger((v) => !v)} title="Bollinger Bands">BB</button>
+        <button type="button" className={`chart-icon-btn${showRsi ? " on" : ""}`} onClick={() => setShowRsi((v) => !v)} title="Relative Strength Index">RSI</button>
+        <button type="button" className={`chart-icon-btn${showMacd ? " on" : ""}`} onClick={() => setShowMacd((v) => !v)} title="Moving Average Convergence Divergence">MACD</button>
+        <button type="button" className={`chart-icon-btn${showVolume ? " on" : ""}`} onClick={() => setShowVolume((v) => !v)} title="Volume">VOL</button>
+        <select className="chart-tf-pill" value={chartStyle} onChange={(event) => setChartStyle(event.target.value as ChartStyle)} aria-label="Chart type">
+          <option value="candles">Candles</option><option value="bars">Bars</option><option value="line">Line</option><option value="area">Area</option>
+        </select>
+        <button type="button" className="chart-icon-btn" onClick={() => setPanX((value) => Math.min(plotW * 2, value + 100))} aria-label="Pan chart left" title="Older candles">←</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setPanX((value) => Math.max(-plotW * 3, value - 100))} aria-label="Pan chart right" title="Newer candles">→</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setPanY((value) => value - 35)} aria-label="Move price scale up" title="Move chart up">↑</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setPanY((value) => value + 35)} aria-label="Move price scale down" title="Move chart down">↓</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setZoomX((value) => Math.max(0.5, value / 1.2))} aria-label="Zoom out">−</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setZoomX((value) => Math.min(8, value * 1.2))} aria-label="Zoom in">+</button>
+        <button type="button" className="chart-icon-btn" onClick={resetChartView} aria-label="Reset chart view" title="Reset view">⌂</button>
+        <button type="button" className="chart-icon-btn" onClick={() => void load()} aria-label="Refresh">↻</button>
       </div>
 
       {signal ? <p className="chart-tools-hint">Veytrix · {signal.summary}</p> : null}

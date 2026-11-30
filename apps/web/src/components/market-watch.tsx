@@ -329,7 +329,7 @@ function formatPrice(value: number, instrument: MarketInstrument): string {
   }).format(value);
 }
 
-type WatchTab = "watchlist" | "all" | "metals" | "forex";
+type WatchTab = "watchlist" | "all" | "metals" | "forex" | "crypto";
 
 const CURRENCY_COUNTRIES: Record<string, string> = {
   EUR: "eu",
@@ -449,6 +449,8 @@ export function MarketWatch({
         .length,
       forex: feed.instruments.filter((item) => item.category === "forex")
         .length,
+      crypto: feed.instruments.filter((item) => item.category === "crypto")
+        .length,
     };
   }, [favorites, feed.instruments]);
 
@@ -464,7 +466,9 @@ export function MarketWatch({
             ? true
             : tab === "metals"
               ? instrument.category === "metals"
-              : instrument.category === "forex";
+              : tab === "forex"
+                ? instrument.category === "forex"
+                : instrument.category === "crypto";
       const matchesSearch =
         !query ||
         instrument.symbol.toLowerCase().includes(query) ||
@@ -617,6 +621,7 @@ export function MarketWatch({
               ["all", "All", counts.all],
               ["metals", "Metals", counts.metals],
               ["forex", "Forex", counts.forex],
+              ["crypto", "Crypto", counts.crypto],
             ] as [WatchTab, string, number][]
           ).map(([value, label, count]) => (
             <button
