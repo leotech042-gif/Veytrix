@@ -13,7 +13,8 @@ Other apps / programmers
         │
         ▼
   Veytrix Public API   ←── this is what you expose and document
-  /api/market-data/*
+  REST  /api/market-data/*
+  WS    /ws/market
   /api/signals/*
         │
         ▼
@@ -22,7 +23,7 @@ Other apps / programmers
 
 | Surface         | Comes from                          |
 |-----------------|-------------------------------------|
-| Market quotes   | Veytrix API → Yahoo Finance         |
+| Market quotes   | Veytrix API / WebSocket → Yahoo     |
 | Chart candles   | Veytrix API → Yahoo Finance         |
 | Trading signals | Same candles via technical engine   |
 | Chart UI        | Native Veytrix SVG chart            |
@@ -31,7 +32,10 @@ No Deriv. No TradingView widget. No client-side third-party chart data.
 
 ## Public API (for other programmers)
 
-Base URL (local): `http://localhost:4000/api`
+Base URL (local): `http://localhost:4000/api`  
+WebSocket (local): `ws://localhost:4000/ws/market`
+
+### REST
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -43,11 +47,34 @@ Base URL (local): `http://localhost:4000/api`
 | GET | `/signals/status` | Signal engine status |
 | GET | `/health` | API health |
 
+### WebSocket real-time quotes
+
+Connect to `ws://localhost:4000/ws/market` (or `wss://` in production).
+
+**Server → client**
+
+```json
+{ "type": "hello", "serverTime": 1730000000000, "path": "/ws/market" }
+{ "type": "quotes", "quotes": [ /* MarketQuote[] */ ], "serverTime": 1730000000000 }
+{ "type": "status", "state": "connected", "provider": "Veytrix", "message": "..." }
+{ "type": "pong", "serverTime": 1730000000000 }
+```
+
+**Client → server**
+
+```json
+{ "type": "ping" }
+{ "type": "subscribe", "instruments": ["EURUSD", "XAUUSD"] }
+```
+
+Omit `instruments` (or send empty) to receive all symbols. Quotes are pushed about every 15s (configurable via `MARKET_WS_INTERVAL_MS`). The dashboard uses this socket automatically and falls back to HTTP polling if the socket is down.
+
 Example:
 
 ```bash
 curl "http://localhost:4000/api/market-data/quotes"
-curl "http://localhost:4000/api/market-data/history?instrument=EURUSD&timeframe=M15"
+# Live stream (requires websocat or similar)
+websocat ws://localhost:4000/ws/market
 ```
 
 Supported timeframes: `M1`, `M3`, `M5`, `M15`, `M30`, `H1`, `H4`, `D1`, `W1`
@@ -62,11 +89,13 @@ Supported timeframes: `M1`, `M3`, `M5`, `M15`, `M30`, `H1`, `H4`, `D1`, `W1`
 1. Copy `.env.example` → `apps/api/.env` and `apps/web/.env.local`
 2. No market-data API key required (Yahoo upstream is key-free)
 3. Optional: set `FINNHUB_API_KEY` for news / fundamentals
-4. `corepack pnpm install`
-5. `corepack pnpm dev`
+4. Optional: `MARKET_WS_INTERVAL_MS=15000` (quote push interval)
+5. `corepack pnpm install`
+6. `corepack pnpm dev`
 
 - Dashboard → http://localhost:3000  
-- API → http://localhost:4000/api
+- API → http://localhost:4000/api  
+- Market WS → ws://localhost:4000/ws/market
 
 ## Chart (native Veytrix)
 
