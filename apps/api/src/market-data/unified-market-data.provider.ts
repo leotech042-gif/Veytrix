@@ -340,5 +340,6 @@ export class UnifiedMarketDataProvider implements MarketDataProvider {
       case "D1": return { multiplier: 1, timespan: "day", from, to };
       case "W1": return { multiplier: 1, timespan: "week", from, to };
     }
+    throw new Error(`Unsupported chart timeframe: ${timeframe}`);
   }
 }
