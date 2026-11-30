@@ -57,11 +57,7 @@ export function TradingChart({
   const svgRef = useRef<SVGSVGElement>(null);
   const { preferences } = usePreferences();
 
-  const list = useMemo(() => {
-    const preferred = favorites.map((s) => s.toUpperCase());
-    const filtered = instruments.filter((item) => preferred.includes(item.symbol.toUpperCase()));
-    return filtered.length ? filtered : instruments;
-  }, [instruments, favorites]);
+  const list = useMemo(() => instruments, [instruments]);
 
   const [selectedInstrument, setSelectedInstrument] = useState(initialInstrument);
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("M5");
@@ -196,8 +192,8 @@ export function TradingChart({
   const plotW = WIDTH - PAD.left - PAD.right;
   const plotH = HEIGHT - PAD.top - PAD.bottom;
 
-  const y = (price: number) => PAD.top + ((high - price) / range) * plotH;
-  const x = (index: number) => PAD.left + ((index + 0.5) * plotW) / Math.max(candles.length, 1);
+  const y = (price: number) => PAD.top + plotH / 2 + (((high + low) / 2 - price) / range) * plotH * zoomY + panY;
+  const x = (index: number) => PAD.left + (((index + 0.5) * plotW) / Math.max(candles.length, 1)) * zoomX + panX;
 
   const pathFor = (series: Array<number | null>) => {
     let started = false;
@@ -234,22 +230,40 @@ export function TradingChart({
   };
 
   const onPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
-    if (tool === "cursor") return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const point = pointFromEvent(event);
+    if (tool === "cursor") {
+      dragRef.current = { x: event.clientX, y: event.clientY, panX, panY };
+      return;
+    }
     setDraft({ id: Date.now(), tool, x1: point.x, y1: point.y, x2: point.x, y2: point.y });
   };
 
   const onPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (dragRef.current) {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      setPanX(dragRef.current.panX + ((event.clientX - dragRef.current.x) / bounds.width) * WIDTH);
+      setPanY(dragRef.current.panY + ((event.clientY - dragRef.current.y) / bounds.height) * HEIGHT);
+      return;
+    }
     if (!draft) return;
     const point = pointFromEvent(event);
     setDraft((current) => (current ? { ...current, x2: point.x, y2: point.y } : null));
   };
 
   const onPointerUp = () => {
+    dragRef.current = null;
     if (draft) setDrawings((items) => [...items, draft]);
     setDraft(null);
   };
+
+  const onChartWheel = (event: React.WheelEvent<SVGSVGElement>) => {
+    event.preventDefault();
+    if (event.shiftKey) setZoomY((value) => Math.max(0.5, Math.min(8, value * (event.deltaY < 0 ? 1.12 : 0.89))));
+    else setZoomX((value) => Math.max(0.5, Math.min(8, value * (event.deltaY < 0 ? 1.12 : 0.89))));
+  };
+
+  const resetChartView = () => { setPanX(0); setPanY(0); setZoomX(1); setZoomY(1); };
 
   const captureToSignalRoom = async () => {
     const svg = svgRef.current;
@@ -508,7 +522,9 @@ export function TradingChart({
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          style={{ background }}
+          onPointerCancel={onPointerUp}
+          onWheel={onChartWheel}
+          style={{ background, touchAction: "none", cursor: tool === "cursor" ? "grab" : "crosshair" }}
         >
           <rect width={WIDTH} height={HEIGHT} fill={background} />
 
@@ -648,6 +664,7 @@ export function TradingChart({
           onChange={(e) => {
             setSelectedInstrument(e.target.value);
             setDrawings([]);
+            resetChartView();
           }}
           aria-label="Instrument"
         >
@@ -685,9 +702,14 @@ export function TradingChart({
         >
           EMA
         </button>
-        <button type="button" className="chart-icon-btn" onClick={() => void load()} aria-label="Refresh">
-          ↻
-        </button>
+        <button type="button" className="chart-icon-btn" onClick={() => setPanX((value) => value + 100)} aria-label="Pan chart left" title="Older candles">←</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setPanX((value) => value - 100)} aria-label="Pan chart right" title="Newer candles">→</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setPanY((value) => value - 35)} aria-label="Move price scale up" title="Move chart up">↑</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setPanY((value) => value + 35)} aria-label="Move price scale down" title="Move chart down">↓</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setZoomX((value) => Math.max(0.5, value / 1.2))} aria-label="Zoom out">−</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setZoomX((value) => Math.min(8, value * 1.2))} aria-label="Zoom in">+</button>
+        <button type="button" className="chart-icon-btn" onClick={resetChartView} aria-label="Reset chart view" title="Reset view">⌂</button>
+        <button type="button" className="chart-icon-btn" onClick={() => void load()} aria-label="Refresh">↻</button>
       </div>
 
       {signal ? <p className="chart-tools-hint">Veytrix · {signal.summary}</p> : null}
