@@ -7,6 +7,7 @@ import type {
   ChartTimeframe,
   MarketCandle,
   MarketDataStatus,
+  MarketCategory,
   MarketInstrument,
   MarketQuote,
 } from "@veytrix/shared";
@@ -16,7 +17,7 @@ type SymbolDef = {
   deriv: string;
   display: string;
   name: string;
-  category: "forex" | "metals";
+  category: MarketCategory;
   precision: number;
 };
 
@@ -29,17 +30,20 @@ export class DerivMarketDataProvider implements MarketDataProvider {
     process.env.DERIV_APP_ID?.trim() || DEFAULT_APP_ID;
   private readonly wsUrl = `wss://ws.derivws.com/websockets/v3?app_id=${this.appId}`;
 
-  private readonly quoteCacheDurationMs = 15_000;
+  private readonly quoteCacheDurationMs = 30_000;
   private cachedQuotes: MarketQuote[] = [];
   private quotesFetchedAt = 0;
+  private lastSuccessfulAt = 0;
+  private symbolsLoadedAt = 0;
+  private symbolsLoad?: Promise<void>;
 
   private readonly historyCache = new Map<
     string,
     { at: number; candles: MarketCandle[] }
   >();
-  private readonly historyCacheMs = 10 * 60_000;
+  private readonly historyCacheMs = 30_000;
 
-  private readonly symbols: SymbolDef[] = [
+  private symbols: SymbolDef[] = [
     { deriv: "frxEURUSD", display: "EURUSD", name: "Euro / US Dollar", category: "forex", precision: 5 },
     { deriv: "frxGBPUSD", display: "GBPUSD", name: "British Pound / US Dollar", category: "forex", precision: 5 },
     { deriv: "frxUSDJPY", display: "USDJPY", name: "US Dollar / Japanese Yen", category: "forex", precision: 3 },
@@ -58,27 +62,44 @@ export class DerivMarketDataProvider implements MarketDataProvider {
   ];
 
   getStatus(): MarketDataStatus {
+    const fresh = this.lastSuccessfulAt > 0 &&
+      Date.now() - this.lastSuccessfulAt < 120_000;
+    if (!fresh) {
+      return {
+        state: "disconnected",
+        provider: "Deriv",
+        message: this.lastSuccessfulAt === 0
+          ? "Waiting for the first successful Deriv market-data response."
+          : "Deriv data is stale. Waiting for a fresh market-data response.",
+      };
+    }
     return {
       state: "connected",
       provider: "Deriv",
-      message: "Live market data from Deriv",
-      updatedAt: new Date().toISOString(),
+      message: "Market data verified from Deriv.",
+      updatedAt: new Date(this.lastSuccessfulAt).toISOString(),
       delayed: false,
     };
   }
 
   async getInstruments(): Promise<readonly MarketInstrument[]> {
+    await this.ensureSymbols();
     return this.symbols.map((s) => ({
       symbol: s.display,
       displayName: s.name,
       category: s.category,
       pricePrecision: s.precision,
-      baseCurrency: s.display.slice(0, 3),
-      quoteCurrency: s.display.slice(3),
+      ...(s.category === "forex" || s.category === "metals" || s.category === "crypto"
+        ? {
+            baseCurrency: s.display.slice(0, 3),
+            quoteCurrency: s.display.slice(3),
+          }
+        : {}),
     }));
   }
 
   async getQuotes(): Promise<readonly MarketQuote[]> {
+    await this.ensureSymbols();
     if (
       this.cachedQuotes.length > 0 &&
       Date.now() - this.quotesFetchedAt < this.quoteCacheDurationMs
@@ -91,6 +112,7 @@ export class DerivMarketDataProvider implements MarketDataProvider {
       if (quotes.length > 0) {
         this.cachedQuotes = quotes;
         this.quotesFetchedAt = Date.now();
+        this.lastSuccessfulAt = this.quotesFetchedAt;
       }
       return quotes.length > 0 ? quotes : this.cachedQuotes;
     } catch (err) {
@@ -110,6 +132,7 @@ export class DerivMarketDataProvider implements MarketDataProvider {
     instrument: string,
     timeframe: ChartTimeframe,
   ): Promise<readonly MarketCandle[]> {
+    await this.ensureSymbols();
     const def = this.symbols.find(
       (s) => s.display === instrument.toUpperCase(),
     );
@@ -126,7 +149,9 @@ export class DerivMarketDataProvider implements MarketDataProvider {
 
     try {
       const candles = await this.requestCandles(def.deriv, granularity, count);
-      this.historyCache.set(key, { at: Date.now(), candles });
+      const fetchedAt = Date.now();
+      this.historyCache.set(key, { at: fetchedAt, candles });
+      if (candles.length > 0) this.lastSuccessfulAt = fetchedAt;
       return candles;
     } catch (err) {
       this.logger.warn(
@@ -136,6 +161,107 @@ export class DerivMarketDataProvider implements MarketDataProvider {
       );
       return cached?.candles ?? [];
     }
+  }
+
+  private async ensureSymbols(): Promise<void> {
+    if (this.symbolsLoadedAt && Date.now() - this.symbolsLoadedAt < 6 * 60 * 60_000) return;
+    if (this.symbolsLoad) return this.symbolsLoad;
+    this.symbolsLoad = this.fetchActiveSymbols()
+      .then((discovered) => {
+        if (discovered.length > 0) {
+          // Keep the Veytrix catalogue bounded so quote refreshes stay within
+          // Deriv's public API rate limits. The full discovery is not fabricated.
+          const preferredOrder = new Map(this.symbols.map((item, index) => [item.deriv, index]));
+          discovered.sort((a, b) =>
+            (preferredOrder.get(a.deriv) ?? Number.MAX_SAFE_INTEGER) -
+            (preferredOrder.get(b.deriv) ?? Number.MAX_SAFE_INTEGER),
+          );
+          this.symbols = discovered.slice(0, 50);
+        }
+        this.symbolsLoadedAt = Date.now();
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(`Deriv active-symbol discovery failed; retaining verified fallback catalogue: ${error instanceof Error ? error.message : error}`);
+        this.symbolsLoadedAt = Date.now();
+      })
+      .finally(() => { this.symbolsLoad = undefined; });
+    return this.symbolsLoad;
+  }
+
+  private fetchActiveSymbols(): Promise<SymbolDef[]> {
+    return new Promise((resolve, reject) => {
+      const WebSocketCtor = this.getWebSocket();
+      if (!WebSocketCtor) { reject(new Error("WebSocket not available")); return; }
+      const ws = new WebSocketCtor(this.wsUrl);
+      let settled = false;
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error("Deriv active-symbol discovery timeout"));
+      }, 10_000);
+      const cleanup = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { ws.close(); } catch { /* ignore */ }
+      };
+      ws.onopen = () => ws.send(JSON.stringify({ active_symbols: "brief", product_type: "basic" }));
+      ws.onmessage = (event: { data: unknown }) => {
+        try {
+          const msg = JSON.parse(String(event.data)) as Record<string, unknown>;
+          if (msg.error) {
+            cleanup();
+            reject(new Error(String((msg.error as { message?: string }).message ?? "Deriv symbol discovery error")));
+            return;
+          }
+          if (!Array.isArray(msg.active_symbols)) return;
+          const mapped = (msg.active_symbols as Array<Record<string, unknown>>).flatMap((item) => {
+            const code = String(item.symbol ?? "").trim();
+            const market = String(item.market ?? "").toLowerCase();
+            const displayName = String(item.display_name ?? code).trim();
+            if (!code) return [];
+            let category: MarketCategory;
+            let display = code;
+            if (market.includes("forex") || code.startsWith("frx")) {
+              display = code.startsWith("frx") ? code.slice(3) : displayName.replace(/[^A-Za-z]/g, "");
+              if (!/^[A-Z]{6}$/.test(display.toUpperCase())) return [];
+              display = display.toUpperCase();
+              category = display.startsWith("XAU") || display.startsWith("XAG") ? "metals" : "forex";
+            } else if (market.includes("synthetic") || /^(R_|1HZ|JD)/.test(code)) {
+              category = "synthetic";
+            } else if (market.includes("crypto")) {
+              category = "crypto";
+              display = code.replace(/^cry/i, "");
+            } else if (market.includes("index")) {
+              category = "indices";
+            } else if (market.includes("commodit") || market.includes("oil") || market.includes("energy")) {
+              category = /oil|energy/i.test(market + " " + displayName) ? "energy" : "metals";
+            } else {
+              return [];
+            }
+            const pip = String(item.pip ?? "");
+            const precision = pip.includes(".") ? pip.split(".")[1].length : 2;
+            return [{
+              deriv: code,
+              display,
+              name: displayName,
+              category,
+              precision: Math.max(0, Math.min(8, precision)),
+            }];
+          });
+          const unique = new Map<string, SymbolDef>();
+          for (const item of mapped) unique.set(item.display, item);
+          cleanup();
+          resolve([...unique.values()]);
+        } catch (error) {
+          cleanup();
+          reject(error);
+        }
+      };
+      ws.onerror = () => {
+        cleanup();
+        reject(new Error("Deriv active-symbol WebSocket error"));
+      };
+    });
   }
 
   private toGranularity(tf: ChartTimeframe): number {
@@ -227,18 +353,27 @@ export class DerivMarketDataProvider implements MarketDataProvider {
                 last = (Number(tick.bid) + Number(tick.ask)) / 2;
               }
               if (last != null && Number.isFinite(last)) {
-                const bid = tick?.bid != null ? Number(tick.bid) : last;
-                const ask = tick?.ask != null ? Number(tick.ask) : last;
+                const tickEpoch = history?.times?.[history.times.length - 1];
+                const asOf =
+                  tickEpoch != null && Number.isFinite(Number(tickEpoch))
+                    ? new Date(Number(tickEpoch) * 1000).toISOString()
+                    : new Date().toISOString();
+                const hasBidAsk = tick?.bid != null && tick?.ask != null;
                 results.set(def.display, {
                   instrument: def.display,
-                  asOf: new Date().toISOString(),
+                  asOf,
                   last,
-                  bid,
-                  ask,
-                  spread:
-                    ask != null && bid != null
-                      ? Number((ask - bid).toFixed(def.precision + 1))
-                      : undefined,
+                  ...(hasBidAsk
+                    ? {
+                        bid: Number(tick!.bid),
+                        ask: Number(tick!.ask),
+                        spread: Number(
+                          (Number(tick!.ask) - Number(tick!.bid)).toFixed(
+                            def.precision + 1,
+                          ),
+                        ),
+                      }
+                    : {}),
                   delayed: false,
                 });
               }
