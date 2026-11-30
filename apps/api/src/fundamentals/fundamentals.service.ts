@@ -1,15 +1,22 @@
 import { Inject, Injectable } from "@nestjs/common";
-import type { EconomicEvent, FundamentalsStatus } from "@veytrix/shared";
+import type {
+  EconomicEvent,
+  FundamentalsStatus,
+  MarketNewsArticle,
+  MarketNewsCategory,
+} from "@veytrix/shared";
 import {
   FUNDAMENTALS_PROVIDER,
   type FundamentalsProvider,
 } from "./fundamentals-provider";
+import { MassiveNewsProvider } from "./massive-news.provider";
 
 @Injectable()
 export class FundamentalsService {
   constructor(
     @Inject(FUNDAMENTALS_PROVIDER)
     private readonly provider: FundamentalsProvider,
+    private readonly newsProvider: MassiveNewsProvider,
   ) {}
 
   getStatus(): FundamentalsStatus | Promise<FundamentalsStatus> {
@@ -18,5 +25,9 @@ export class FundamentalsService {
 
   getCalendar(from?: string, to?: string): Promise<readonly EconomicEvent[]> {
     return this.provider.getCalendar(from, to);
+  }
+
+  getNews(category: MarketNewsCategory = "forex"): Promise<MarketNewsArticle[]> {
+    return this.newsProvider.getNews(category);
   }
 }
