@@ -138,14 +138,16 @@ export class TechnicalSignalProvider implements SignalProvider {
           continue;
         }
 
-        const instrument =
-          instruments.find((item) => item.symbol.toUpperCase() === symbol) ??
-          ({
-            symbol,
-            displayName: symbol,
-            category: "forex" as const,
-            pricePrecision: symbol.includes("JPY") ? 3 : 5,
-          } satisfies MarketInstrument);
+        const instrument = instruments.find(
+          (item) => item.symbol.toUpperCase() === symbol,
+        );
+
+        // Never invent an instrument definition. A signal must be tied to a
+        // symbol actually supplied by the configured market-data provider.
+        if (!instrument) {
+          this.logger.debug(`Skipping unsupported market symbol: ${symbol}`);
+          continue;
+        }
 
         let quote: MarketQuote =
           quoteFromFeed ??
