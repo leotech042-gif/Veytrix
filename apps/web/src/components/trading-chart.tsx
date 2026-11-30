@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import type { ChartTimeframe, MarketCandle, MarketInstrument, TradingSignal } from "@veytrix/shared";
 import { getMarketHistory, getSignals } from "@/lib/market-data-api";
 import { useMarketFavorites } from "./market-watch";
@@ -120,11 +121,19 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
   const y = (price: number) => PAD.top + ((high - price) / range) * plotH;
   const x = (index: number) => PAD.left + (index + 0.5) * plotW / Math.max(candles.length, 1);
   const priceAt = (pointY: number) => high - ((pointY - PAD.top) / plotH) * range;
-  const pathFor = (series: Array<number | null>) => series.map((v, i) => v == null ? "" : `${i ? "L" : "M"} ${x(i)} ${y(v)}`).filter(Boolean).join(" ");
+  const pathFor = (series: Array<number | null>) => {
+    let started = false;
+    return series.flatMap((value, index) => {
+      if (value == null) return [];
+      const command = `${started ? "L" : "M"} ${x(index)} ${y(value)}`;
+      started = true;
+      return [command];
+    }).join(" ");
+  };
   const averageSma = sma(values, 20);
   const averageEma = ema(values, 20);
 
-  const pointFromEvent = (event: React.PointerEvent<SVGSVGElement>) => {
+  const pointFromEvent = (event: ReactPointerEvent<SVGSVGElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
     const px = ((event.clientX - bounds.left) / bounds.width) * WIDTH;
     const py = ((event.clientY - bounds.top) / bounds.height) * HEIGHT;
