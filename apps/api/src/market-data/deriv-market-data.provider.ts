@@ -61,24 +61,39 @@ export class DerivMarketDataProvider implements MarketDataProvider {
     { deriv: "frxXAGUSD", display: "XAGUSD", name: "Silver / US Dollar", category: "metals", precision: 3 },
   ];
 
-  getStatus(): MarketDataStatus {
-    const fresh = this.lastSuccessfulAt > 0 &&
+  async getStatus(): Promise<MarketDataStatus> {
+    // The UI checks status before requesting instruments and quotes. Probe the
+    // provider here so the first status check can establish a real connection
+    // instead of permanently blocking the first market-data request.
+    let quotes: readonly MarketQuote[] = [];
+    try {
+      quotes = await this.getQuotes();
+    } catch {
+      // The disconnected status below reports the actual failed connection.
+    }
+
+    const fresh =
+      this.lastSuccessfulAt > 0 &&
       Date.now() - this.lastSuccessfulAt < 120_000;
-    if (!fresh) {
+    if (!fresh || quotes.length === 0) {
       return {
         state: "disconnected",
         provider: "Deriv",
-        message: this.lastSuccessfulAt === 0
-          ? "Waiting for the first successful Deriv market-data response."
-          : "Deriv data is stale. Waiting for a fresh market-data response.",
+        message:
+          this.lastSuccessfulAt === 0
+            ? "Deriv has not returned a verified market quote yet."
+            : "Deriv data is stale. Waiting for a fresh market-data response.",
       };
     }
+    const delayed = quotes.every((quote) => quote.delayed === true);
     return {
       state: "connected",
       provider: "Deriv",
-      message: "Market data verified from Deriv.",
+      message: delayed
+        ? "Deriv is temporarily returning cached quotes."
+        : "Market data verified from Deriv.",
       updatedAt: new Date(this.lastSuccessfulAt).toISOString(),
-      delayed: false,
+      delayed,
     };
   }
 

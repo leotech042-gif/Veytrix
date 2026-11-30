@@ -63,12 +63,14 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
   const [error, setError] = useState("");
   const [tool, setTool] = useState<DrawingTool>("cursor");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const loadedDrawingsKey = useRef("");
   const [draft, setDraft] = useState<Drawing | null>(null);
   const [showSma, setShowSma] = useState(false);
   const [showEma, setShowEma] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
 
   const symbol = selectedInstrument || initialInstrument || list[0]?.symbol || "";
+  const drawingsKey = `veytrix:chart-drawings:v1:${symbol}:${timeframe}`;
   const instrument = list.find((item) => item.symbol === symbol) ?? instruments.find((item) => item.symbol === symbol);
   const background = preferences.chartBackground || "#101722";
   const bullish = preferences.bullishColor || "#16c784";
@@ -111,6 +113,40 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
   }, [load]);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = localStorage.getItem(drawingsKey);
+        const parsed: unknown = raw ? JSON.parse(raw) : [];
+        const valid = Array.isArray(parsed)
+          ? parsed.filter((item): item is Drawing =>
+              typeof item === "object" &&
+              item !== null &&
+              typeof item.id === "number" &&
+              ["trend", "ray", "horizontal", "vertical", "rectangle", "fib"].includes(item.tool) &&
+              [item.x1, item.y1, item.x2, item.y2].every(
+                (value) => typeof value === "number" && Number.isFinite(value),
+              ),
+            )
+          : [];
+        setDrawings(valid);
+      } catch {
+        setDrawings([]);
+      }
+      loadedDrawingsKey.current = drawingsKey;
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drawingsKey]);
+
+  useEffect(() => {
+    if (loadedDrawingsKey.current !== drawingsKey) return;
+    try {
+      localStorage.setItem(drawingsKey, JSON.stringify(drawings));
+    } catch {
+      // Keep drawing interactions available even when browser storage is full.
+    }
+  }, [drawings, drawingsKey]);
+
+  useEffect(() => {
     const sync = () => setFullScreen(document.fullscreenElement === panelRef.current);
     document.addEventListener("fullscreenchange", sync);
     return () => document.removeEventListener("fullscreenchange", sync);
@@ -125,7 +161,6 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
   const plotH = HEIGHT - PAD.top - PAD.bottom;
   const y = (price: number) => PAD.top + ((high - price) / range) * plotH;
   const x = (index: number) => PAD.left + (index + 0.5) * plotW / Math.max(candles.length, 1);
-  const priceAt = (pointY: number) => high - ((pointY - PAD.top) / plotH) * range;
   const pathFor = (series: Array<number | null>) => {
     let started = false;
     return series.flatMap((value, index) => {
