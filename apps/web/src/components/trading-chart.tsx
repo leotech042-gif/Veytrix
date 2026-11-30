@@ -78,6 +78,11 @@ export function TradingChart({
   const [showSma, setShowSma] = useState(false);
   const [showEma, setShowEma] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
+  const [panX, setPanX] = useState(0);
+  const [panY, setPanY] = useState(0);
+  const [zoomX, setZoomX] = useState(1);
+  const [zoomY, setZoomY] = useState(1);
+  const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
 
   const symbol = selectedInstrument || initialInstrument || list[0]?.symbol || "";
   const drawingsKey = `veytrix:chart-drawings:v1:${symbol}:${timeframe}`;
