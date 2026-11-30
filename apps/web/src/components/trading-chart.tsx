@@ -231,6 +231,10 @@ export function TradingChart({
     ? `${closePath} L ${x(candles.length - 1)} ${HEIGHT - PAD.bottom} L ${x(0)} ${HEIGHT - PAD.bottom} Z`
     : "";
 
+  const crosshairIndex = crosshair && candles.length
+    ? Math.max(0, Math.min(candles.length - 1, Math.round(((crosshair.x - PAD.left - panX) / (zoomX * plotW)) * candles.length - 0.5)))
+    : -1;
+  const hoverCandle = crosshairIndex >= 0 ? candles[crosshairIndex] : null;
   const lastClose = candles.length ? candles[candles.length - 1].close : null;
   const prevClose = candles.length > 1 ? candles[candles.length - 2].close : null;
   const change =
@@ -281,8 +285,10 @@ export function TradingChart({
 
   const onChartWheel = (event: React.WheelEvent<SVGSVGElement>) => {
     event.preventDefault();
-    if (event.shiftKey) setZoomY((value) => Math.max(0.5, Math.min(8, value * (event.deltaY < 0 ? 1.12 : 0.89))));
-    else setZoomX((value) => Math.max(0.5, Math.min(8, value * (event.deltaY < 0 ? 1.12 : 0.89))));
+    const factor = event.deltaY < 0 ? 1.12 : 0.89;
+    if (event.shiftKey) setZoomY((value) => Math.max(0.5, Math.min(8, value * factor)));
+    else if (event.ctrlKey || event.metaKey) setZoomY((value) => Math.max(0.5, Math.min(8, value * factor)));
+    else setZoomX((value) => Math.max(0.5, Math.min(8, value * factor)));
   };
 
   const resetChartView = () => { setPanX(0); setPanY(0); setZoomX(1); setZoomY(1); };
@@ -470,7 +476,7 @@ export function TradingChart({
             color: loading ? "var(--muted)" : error ? "var(--danger)" : "var(--accent)",
           }}
         >
-          {loading ? "SYNC" : error ? "OFF" : "LIVE"}
+          {loading ? "SYNC" : error ? "OFF" : "API CONNECTED"}
         </span>
       </div>
 
@@ -671,6 +677,11 @@ export function TradingChart({
           {drawings.map(renderDrawing)}
           {draft ? renderDrawing(draft) : null}
 
+          {hoverCandle ? (
+            <text x={PAD.left + 180} y={18} fill={isLight ? "#334155" : "#cbd5e1"} fontSize="11">
+              O {hoverCandle.open.toFixed(precision)}  H {hoverCandle.high.toFixed(precision)}  L {hoverCandle.low.toFixed(precision)}  C {hoverCandle.close.toFixed(precision)}
+            </text>
+          ) : null}
           {signal ? (
             <text
               x={PAD.left}
@@ -740,8 +751,8 @@ export function TradingChart({
         <select className="chart-tf-pill" value={chartStyle} onChange={(event) => setChartStyle(event.target.value as ChartStyle)} aria-label="Chart type">
           <option value="candles">Candles</option><option value="bars">Bars</option><option value="line">Line</option><option value="area">Area</option>
         </select>
-        <button type="button" className="chart-icon-btn" onClick={() => setPanX((value) => value + 100)} aria-label="Pan chart left" title="Older candles">←</button>
-        <button type="button" className="chart-icon-btn" onClick={() => setPanX((value) => value - 100)} aria-label="Pan chart right" title="Newer candles">→</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setPanX((value) => Math.min(plotW * 2, value + 100))} aria-label="Pan chart left" title="Older candles">←</button>
+        <button type="button" className="chart-icon-btn" onClick={() => setPanX((value) => Math.max(-plotW * 3, value - 100))} aria-label="Pan chart right" title="Newer candles">→</button>
         <button type="button" className="chart-icon-btn" onClick={() => setPanY((value) => value - 35)} aria-label="Move price scale up" title="Move chart up">↑</button>
         <button type="button" className="chart-icon-btn" onClick={() => setPanY((value) => value + 35)} aria-label="Move price scale down" title="Move chart down">↓</button>
         <button type="button" className="chart-icon-btn" onClick={() => setZoomX((value) => Math.max(0.5, value / 1.2))} aria-label="Zoom out">−</button>
