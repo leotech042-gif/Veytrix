@@ -72,6 +72,7 @@ export function SignalsPage() {
   } | null>(null);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
     try {
       const raw = localStorage.getItem("veytrix:signal-chart-screenshot");
       if (!raw) return;
@@ -94,6 +95,8 @@ export function SignalsPage() {
     } catch {
       localStorage.removeItem("veytrix:signal-chart-screenshot");
     }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   function clearChartCapture() {
