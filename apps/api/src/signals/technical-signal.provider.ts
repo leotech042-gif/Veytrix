@@ -683,7 +683,7 @@ export class TechnicalSignalProvider implements SignalProvider {
     const fib = this.fibLevels(candles, bias);
     const bos = this.detectBosChoch(candles);
 
-    if (bos?.direction === bias) tags.push(bos.kind.toUpperCase());
+    if (bos && bos.direction === bias) tags.push(bos.kind.toUpperCase());
     if (fvgs.length) tags.push("FVG");
     if (obs.length) tags.push("OB");
     if (srs.length) tags.push("S/R");
