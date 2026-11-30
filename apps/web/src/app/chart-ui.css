@@ -206,33 +206,3 @@
     min-height: 360px;
   }
 }
-
-
-/* Veytrix-owned chart surface and drawing toolbar */
-.chart-tool-rail {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 0;
-}
-.veytrix-native-chart {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: 360px;
-  touch-action: none;
-  user-select: none;
-  cursor: crosshair;
-}
-.chart-alien-canvas:has(.veytrix-native-chart) {
-  display: flex;
-  min-height: 420px;
-}
-.chart-alien-canvas:has(.veytrix-native-chart) > svg {
-  flex: 1;
-}
-@media (max-width: 720px) {
-  .chart-alien-canvas:has(.veytrix-native-chart) { min-height: 360px; }
-  .veytrix-native-chart { min-height: 360px; }
-}

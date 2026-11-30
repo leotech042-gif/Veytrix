@@ -31,7 +31,7 @@ type CachedSignal = { at: number; signal: TradingSignal };
 export class TechnicalSignalProvider implements SignalProvider {
   private readonly logger = new Logger(TechnicalSignalProvider.name);
   private readonly signalCache = new Map<string, CachedSignal>();
-  private readonly signalCacheMs = 30_000;
+  private readonly signalCacheMs = 60_000;
 
   constructor(
     @Inject(MARKET_DATA_PROVIDER)
@@ -138,16 +138,14 @@ export class TechnicalSignalProvider implements SignalProvider {
           continue;
         }
 
-        const instrument = instruments.find(
-          (item) => item.symbol.toUpperCase() === symbol,
-        );
-
-        // Never invent an instrument definition. A signal must be tied to a
-        // symbol actually supplied by the configured market-data provider.
-        if (!instrument) {
-          this.logger.debug(`Skipping unsupported market symbol: ${symbol}`);
-          continue;
-        }
+        const instrument =
+          instruments.find((item) => item.symbol.toUpperCase() === symbol) ??
+          ({
+            symbol,
+            displayName: symbol,
+            category: "forex" as const,
+            pricePrecision: symbol.includes("JPY") ? 3 : 5,
+          } satisfies MarketInstrument);
 
         let quote: MarketQuote =
           quoteFromFeed ??
