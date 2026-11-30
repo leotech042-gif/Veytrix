@@ -9,6 +9,7 @@ import { usePreferences } from "./theme-provider";
 import { VeytrixLoader } from "./veytrix-loader";
 
 type DrawingTool = "cursor" | "trend" | "ray" | "horizontal" | "vertical" | "rectangle" | "fib";
+type ChartStyle = "candles" | "bars" | "line" | "area";
 type Drawing = { id: number; tool: Exclude<DrawingTool, "cursor">; x1: number; y1: number; x2: number; y2: number };
 
 const WIDTH = 1000;
@@ -30,6 +31,18 @@ function sma(values: number[], period: number): Array<number | null> {
       ? null
       : values.slice(index + 1 - period, index + 1).reduce((a, b) => a + b, 0) / period,
   );
+}
+
+function bollinger(values: number[], period = 20, multiplier = 2) {
+  const middle = sma(values, period);
+  const upper = values.map((_, index) => {
+    if (index + 1 < period || middle[index] == null) return null;
+    const window = values.slice(index + 1 - period, index + 1);
+    const variance = window.reduce((sum, value) => sum + (value - middle[index]!) ** 2, 0) / period;
+    return middle[index]! + Math.sqrt(variance) * multiplier;
+  });
+  const lower = upper.map((value, index) => value == null ? null : 2 * middle[index]! - value);
+  return { upper, middle, lower };
 }
 
 function ema(values: number[], period: number): Array<number | null> {
@@ -71,6 +84,9 @@ export function TradingChart({
   const [draft, setDraft] = useState<Drawing | null>(null);
   const [showSma, setShowSma] = useState(false);
   const [showEma, setShowEma] = useState(false);
+  const [showBollinger, setShowBollinger] = useState(false);
+  const [chartStyle, setChartStyle] = useState<ChartStyle>("candles");
+  const [crosshair, setCrosshair] = useState<{ x: number; y: number } | null>(null);
   const [fullScreen, setFullScreen] = useState(false);
   const [panX, setPanX] = useState(0);
   const [panY, setPanY] = useState(0);
@@ -209,6 +225,11 @@ export function TradingChart({
 
   const averageSma = sma(values, 20);
   const averageEma = ema(values, 20);
+  const bands = bollinger(values, 20, 2);
+  const closePath = pathFor(values);
+  const areaPath = closePath && candles.length
+    ? `${closePath} L ${x(candles.length - 1)} ${HEIGHT - PAD.bottom} L ${x(0)} ${HEIGHT - PAD.bottom} Z`
+    : "";
 
   const lastClose = candles.length ? candles[candles.length - 1].close : null;
   const prevClose = candles.length > 1 ? candles[candles.length - 2].close : null;
@@ -246,8 +267,9 @@ export function TradingChart({
       setPanY(dragRef.current.panY + ((event.clientY - dragRef.current.y) / bounds.height) * HEIGHT);
       return;
     }
-    if (!draft) return;
     const point = pointFromEvent(event);
+    setCrosshair(point);
+    if (!draft) return;
     setDraft((current) => (current ? { ...current, x2: point.x, y2: point.y } : null));
   };
 
@@ -523,6 +545,7 @@ export function TradingChart({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
+          onPointerLeave={() => setCrosshair(null)}
           onWheel={onChartWheel}
           style={{ background, touchAction: "none", cursor: tool === "cursor" ? "grab" : "crosshair" }}
         >
@@ -530,7 +553,7 @@ export function TradingChart({
 
           {Array.from({ length: 6 }, (_, i) => {
             const yy = PAD.top + (plotH * i) / 5;
-            const price = high - (range * i) / 5;
+            const price = (high + low) / 2 - ((yy - PAD.top - plotH / 2 - panY) / (plotH * zoomY)) * range;
             return (
               <g key={i}>
                 <line
@@ -553,28 +576,28 @@ export function TradingChart({
             );
           })}
 
-          {candles.map((candle, index) => {
+          {chartStyle === "line" || chartStyle === "area" ? (
+            <g>
+              {chartStyle === "area" ? (
+                <path d={areaPath} fill={bullish} fillOpacity=".12" stroke="none" />
+              ) : null}
+              <path d={closePath} fill="none" stroke={bullish} strokeWidth="2" />
+            </g>
+          ) : candles.map((candle, index) => {
             const xx = x(index);
             const bodyW = Math.max(2, Math.min(8, (plotW / candles.length) * 0.7));
             const up = candle.close >= candle.open;
             const color = up ? bullish : bearish;
-            return (
+            return chartStyle === "bars" ? (
+              <g key={candle.time} stroke={color} strokeWidth="1.4">
+                <line x1={xx} x2={xx} y1={y(candle.high)} y2={y(candle.low)} />
+                <line x1={xx - bodyW} x2={xx} y1={y(candle.open)} y2={y(candle.open)} />
+                <line x1={xx} x2={xx + bodyW} y1={y(candle.close)} y2={y(candle.close)} />
+              </g>
+            ) : (
               <g key={candle.time}>
-                <line
-                  x1={xx}
-                  x2={xx}
-                  y1={y(candle.high)}
-                  y2={y(candle.low)}
-                  stroke={color}
-                  strokeWidth="1.2"
-                />
-                <rect
-                  x={xx - bodyW / 2}
-                  y={Math.min(y(candle.open), y(candle.close))}
-                  width={bodyW}
-                  height={Math.max(1.4, Math.abs(y(candle.open) - y(candle.close)))}
-                  fill={color}
-                />
+                <line x1={xx} x2={xx} y1={y(candle.high)} y2={y(candle.low)} stroke={color} strokeWidth="1.2" />
+                <rect x={xx - bodyW / 2} y={Math.min(y(candle.open), y(candle.close))} width={bodyW} height={Math.max(1.4, Math.abs(y(candle.open) - y(candle.close)))} fill={color} />
               </g>
             );
           })}
@@ -584,6 +607,11 @@ export function TradingChart({
           ) : null}
           {showEma ? (
             <path d={pathFor(averageEma)} fill="none" stroke="#6f9cff" strokeWidth="1.8" />
+          ) : null}
+          {showBollinger ? (
+            <g fill="none" stroke="#a78bfa" strokeWidth="1.2" strokeDasharray="4 3">
+              <path d={pathFor(bands.upper)} /><path d={pathFor(bands.middle)} /><path d={pathFor(bands.lower)} />
+            </g>
           ) : null}
 
           {signal?.entry != null ? (
@@ -634,6 +662,12 @@ export function TradingChart({
             </g>
           ))}
 
+          {crosshair ? (
+            <g pointerEvents="none" stroke={isLight ? "#64748b" : "#cbd5e1"} strokeWidth="1" strokeDasharray="3 4">
+              <line x1={crosshair.x} x2={crosshair.x} y1={PAD.top} y2={HEIGHT - PAD.bottom} />
+              <line x1={PAD.left} x2={WIDTH - PAD.right} y1={crosshair.y} y2={crosshair.y} />
+            </g>
+          ) : null}
           {drawings.map(renderDrawing)}
           {draft ? renderDrawing(draft) : null}
 
@@ -702,6 +736,10 @@ export function TradingChart({
         >
           EMA
         </button>
+        <button type="button" className={`chart-icon-btn${showBollinger ? " on" : ""}`} onClick={() => setShowBollinger((v) => !v)} title="Bollinger Bands">BB</button>
+        <select className="chart-tf-pill" value={chartStyle} onChange={(event) => setChartStyle(event.target.value as ChartStyle)} aria-label="Chart type">
+          <option value="candles">Candles</option><option value="bars">Bars</option><option value="line">Line</option><option value="area">Area</option>
+        </select>
         <button type="button" className="chart-icon-btn" onClick={() => setPanX((value) => value + 100)} aria-label="Pan chart left" title="Older candles">←</button>
         <button type="button" className="chart-icon-btn" onClick={() => setPanX((value) => value - 100)} aria-label="Pan chart right" title="Newer candles">→</button>
         <button type="button" className="chart-icon-btn" onClick={() => setPanY((value) => value - 35)} aria-label="Move price scale up" title="Move chart up">↑</button>
