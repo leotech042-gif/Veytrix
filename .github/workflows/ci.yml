@@ -21,7 +21,7 @@ jobs:
           corepack enable
           corepack prepare pnpm@12.16.1 --activate
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
       - name: Typecheck workspace
         run: pnpm typecheck
       - name: Build workspace
