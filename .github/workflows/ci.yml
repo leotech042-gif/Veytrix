@@ -45,6 +45,9 @@ jobs:
       - name: Test Finnhub calendar timestamp normalization
         run: pnpm --filter @veytrix/api test
 
+      - name: Lint workspace
+        run: pnpm run lint
+
       - name: Type-check workspace
         run: pnpm run typecheck
 

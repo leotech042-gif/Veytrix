@@ -256,7 +256,7 @@ export function TradingChart({
           <div
             className="tradingview-widget-container__widget"
             ref={widgetRef}
-            style={{ width: "100%", height: "100%", minHeight: 420 }}
+            style={{ width: "100%", height: "100%" }}
           />
         </div>
         {loading && !error ? (
