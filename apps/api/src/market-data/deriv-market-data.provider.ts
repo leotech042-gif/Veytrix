@@ -353,8 +353,6 @@ export class DerivMarketDataProvider implements MarketDataProvider {
                 last = (Number(tick.bid) + Number(tick.ask)) / 2;
               }
               if (last != null && Number.isFinite(last)) {
-                const bid = tick?.bid != null ? Number(tick.bid) : last;
-                const ask = tick?.ask != null ? Number(tick.ask) : last;
                 const tickEpoch = history?.times?.[history.times.length - 1];
                 const asOf =
                   tickEpoch != null && Number.isFinite(Number(tickEpoch))
