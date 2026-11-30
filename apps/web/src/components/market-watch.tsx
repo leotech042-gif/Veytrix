@@ -466,7 +466,9 @@ export function MarketWatch({
             ? true
             : tab === "metals"
               ? instrument.category === "metals"
-              : instrument.category === "forex";
+              : tab === "forex"
+                ? instrument.category === "forex"
+                : instrument.category === "crypto";
       const matchesSearch =
         !query ||
         instrument.symbol.toLowerCase().includes(query) ||
