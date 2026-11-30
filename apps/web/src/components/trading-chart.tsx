@@ -63,7 +63,6 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
   const [error, setError] = useState("");
   const [tool, setTool] = useState<DrawingTool>("cursor");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
-  const [drawingsReady, setDrawingsReady] = useState(false);
   const loadedDrawingsKey = useRef("");
   const [draft, setDraft] = useState<Drawing | null>(null);
   const [showSma, setShowSma] = useState(false);
@@ -114,38 +113,38 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
   }, [load]);
 
   useEffect(() => {
-    setDrawingsReady(false);
-    loadedDrawingsKey.current = "";
-    try {
-      const raw = localStorage.getItem(drawingsKey);
-      const parsed: unknown = raw ? JSON.parse(raw) : [];
-      const valid = Array.isArray(parsed)
-        ? parsed.filter((item): item is Drawing =>
-            typeof item === "object" &&
-            item !== null &&
-            typeof item.id === "number" &&
-            ["trend", "ray", "horizontal", "vertical", "rectangle", "fib"].includes(item.tool) &&
-            [item.x1, item.y1, item.x2, item.y2].every(
-              (value) => typeof value === "number" && Number.isFinite(value),
-            ),
-          )
-        : [];
-      setDrawings(valid);
-    } catch {
-      setDrawings([]);
-    }
-    loadedDrawingsKey.current = drawingsKey;
-    setDrawingsReady(true);
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = localStorage.getItem(drawingsKey);
+        const parsed: unknown = raw ? JSON.parse(raw) : [];
+        const valid = Array.isArray(parsed)
+          ? parsed.filter((item): item is Drawing =>
+              typeof item === "object" &&
+              item !== null &&
+              typeof item.id === "number" &&
+              ["trend", "ray", "horizontal", "vertical", "rectangle", "fib"].includes(item.tool) &&
+              [item.x1, item.y1, item.x2, item.y2].every(
+                (value) => typeof value === "number" && Number.isFinite(value),
+              ),
+            )
+          : [];
+        setDrawings(valid);
+      } catch {
+        setDrawings([]);
+      }
+      loadedDrawingsKey.current = drawingsKey;
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [drawingsKey]);
 
   useEffect(() => {
-    if (!drawingsReady || loadedDrawingsKey.current !== drawingsKey) return;
+    if (loadedDrawingsKey.current !== drawingsKey) return;
     try {
       localStorage.setItem(drawingsKey, JSON.stringify(drawings));
     } catch {
-      setError("Drawings could not be saved in this browser.");
+      // Keep drawing interactions available even when browser storage is full.
     }
-  }, [drawings, drawingsKey, drawingsReady]);
+  }, [drawings, drawingsKey]);
 
   useEffect(() => {
     const sync = () => setFullScreen(document.fullscreenElement === panelRef.current);
@@ -162,7 +161,6 @@ export function TradingChart({ instruments, initialInstrument = "", compact = fa
   const plotH = HEIGHT - PAD.top - PAD.bottom;
   const y = (price: number) => PAD.top + ((high - price) / range) * plotH;
   const x = (index: number) => PAD.left + (index + 0.5) * plotW / Math.max(candles.length, 1);
-  const priceAt = (pointY: number) => high - ((pointY - PAD.top) / plotH) * range;
   const pathFor = (series: Array<number | null>) => {
     let started = false;
     return series.flatMap((value, index) => {
