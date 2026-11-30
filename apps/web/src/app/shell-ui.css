@@ -410,9 +410,11 @@ body {
   .vx-shell .main-area,
   .vx-shell .main-area.vx-room-pane {
     display: block;
-    flex: 1 1 0;
-    width: 100%;
-    max-width: none;
+    /* The room pane receives a desktop width from an inline style. Override
+       both inline dimensions on phones so it always fills the viewport. */
+    flex: 1 1 0 !important;
+    width: 100% !important;
+    max-width: 100%;
     min-width: 0;
     min-height: 0;
     height: 100%;
