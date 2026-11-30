@@ -64,6 +64,42 @@ export function SignalsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [expandedBiasIds, setExpandedBiasIds] = useState<string[]>([]);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [chartCapture, setChartCapture] = useState<{
+    image: string;
+    instrument: string;
+    timeframe: string;
+    capturedAt: string;
+  } | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("veytrix:signal-chart-screenshot");
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<{
+        image: string;
+        instrument: string;
+        timeframe: string;
+        capturedAt: string;
+      }>;
+      if (typeof parsed.image === "string" && parsed.image.startsWith("data:image/png;") &&
+          typeof parsed.instrument === "string" && typeof parsed.timeframe === "string" &&
+          typeof parsed.capturedAt === "string") {
+        setChartCapture({
+          image: parsed.image,
+          instrument: parsed.instrument,
+          timeframe: parsed.timeframe,
+          capturedAt: parsed.capturedAt,
+        });
+      }
+    } catch {
+      localStorage.removeItem("veytrix:signal-chart-screenshot");
+    }
+  }, []);
+
+  function clearChartCapture() {
+    localStorage.removeItem("veytrix:signal-chart-screenshot");
+    setChartCapture(null);
+  }
 
   async function load() {
     setRefreshing(true);
@@ -191,6 +227,21 @@ export function SignalsPage() {
           {refreshing ? "Scanning…" : "Rescan"}
         </button>
       </div>
+
+      {chartCapture ? (
+        <section className="vx-sig-card" aria-label="Chart screenshot">
+          <div className="vx-sig-head">
+            <span className="vx-sig-kind">CHART ATTACHED · {chartCapture.instrument} · {chartCapture.timeframe}</span>
+            <button type="button" className="text-button" onClick={clearChartCapture}>Remove</button>
+          </div>
+          <img
+            src={chartCapture.image}
+            alt={`Veytrix ${chartCapture.instrument} ${chartCapture.timeframe} chart screenshot`}
+            style={{ display: "block", width: "100%", height: "auto", borderRadius: 10, border: "1px solid var(--border)" }}
+          />
+          <p className="vx-sig-explain">Captured {new Date(chartCapture.capturedAt).toLocaleString()} from the Veytrix chart.</p>
+        </section>
+      ) : null}
 
       <div className="sig-filters">
         {(["all", "setup", "bias"] as const).map((f) => (
