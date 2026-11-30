@@ -422,3 +422,36 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .watchlist-compact .watchlist-favorite { width: 24px; font-size: 22px; }
 .watchlist-compact .watchlist-data-note,
 .watchlist-compact .watchlist-footer { display: none; }
+
+
+/* Veytrix native chart — responsive, touch-first terminal controls. */
+.trading-chart-panel.chart-alien { display:flex; flex-direction:column; gap:10px; min-width:0; overflow:hidden; }
+.chart-alien-head { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:42px; }
+.chart-alien-pair { display:flex; align-items:center; gap:10px; min-width:0; }
+.chart-pair-flags { display:grid; place-items:center; width:34px; height:34px; flex:0 0 34px; border-radius:11px; background:var(--surface-raised); font-size:19px; }
+.chart-alien-pair-text { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.chart-alien-pair-text strong { font-size:15px; font-weight:750; font-variant-numeric:tabular-nums; }
+.chart-alien-pair-text > span { font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.chart-tool-rail { display:flex; align-items:center; gap:5px; min-width:0; overflow-x:auto; padding:2px 0 4px; scrollbar-width:none; }
+.chart-tool-rail::-webkit-scrollbar,.chart-bottom-bar-compact::-webkit-scrollbar { display:none; }
+.chart-icon-btn { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; min-width:34px; min-height:34px; padding:0 9px; border:1px solid var(--border); border-radius:9px; background:var(--surface); color:var(--text-secondary); font:600 12px/1 inherit; cursor:pointer; touch-action:manipulation; }
+.chart-icon-btn:hover,.chart-icon-btn.on { border-color:var(--accent-dim); color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,var(--surface)); }
+.chart-alien-canvas { position:relative; width:100%; height:clamp(320px,52vh,560px); min-height:280px; overflow:hidden; border:1px solid var(--border-subtle); border-radius:12px; background:var(--bg-elevated); }
+.veytrix-native-chart { display:block; width:100%; height:100%; user-select:none; -webkit-user-select:none; }
+.chart-overlay { position:absolute; inset:0; z-index:2; display:grid; place-items:center; padding:20px; text-align:center; color:var(--text-secondary); background:color-mix(in srgb,var(--bg-elevated) 86%,transparent); }
+.chart-bottom-bar-compact { display:flex; align-items:center; gap:6px; min-width:0; overflow-x:auto; padding:2px 0 5px; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+.chart-pair-select,.chart-tf-pill { min-height:34px; max-width:150px; padding:0 9px; border:1px solid var(--border); border-radius:9px; background:var(--surface); color:var(--text); font-size:12px; font-weight:650; }
+.chart-tools-hint { margin:0; color:var(--muted); font-size:11px; line-height:1.4; }
+.trading-chart-panel.chart-fullscreen { gap:10px; padding:12px !important; }
+.trading-chart-panel.chart-fullscreen .chart-alien-canvas { flex:1; height:auto; min-height:0; }
+.trading-chart-panel.chart-fullscreen .veytrix-native-chart { height:100%; }
+.trading-chart-panel.chart-fullscreen .chart-tool-rail,
+.trading-chart-panel.chart-fullscreen .chart-bottom-bar-compact { flex-wrap:nowrap; }
+@media (max-width: 700px) {
+  .trading-chart-panel.chart-alien { padding:10px; gap:8px; }
+  .chart-alien-canvas { height:clamp(300px,48vh,460px); min-height:280px; }
+  .chart-tool-rail { margin:0 -2px; }
+  .chart-bottom-bar-compact { margin:0 -2px; }
+  .chart-icon-btn { min-width:36px; min-height:36px; }
+  .chart-pair-select { max-width:112px; }
+}
