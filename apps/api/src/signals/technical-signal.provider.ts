@@ -99,7 +99,6 @@ export class TechnicalSignalProvider implements SignalProvider {
         return [];
       }
 
-      const marketOpen = isForexMarketOpen();
       const instrumentFilter = query?.instrument?.toUpperCase();
       const favorites = (query?.favorites ?? [])
         .map((s) => s.toUpperCase())
@@ -142,6 +141,7 @@ export class TechnicalSignalProvider implements SignalProvider {
             pricePrecision: 5,
           } satisfies MarketInstrument);
 
+        const marketOpen = instrument.category === "crypto" ? true : isForexMarketOpen();
         const analysis = await this.analysePair(
           quote,
           instrument,
