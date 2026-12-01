@@ -12,8 +12,8 @@ import "./shell-ui.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Veytrix | Forex workspace",
-    template: "%s | Veytrix",
+    default: "VEYTRIX | Trading workspace",
+    template: "%s | VEYTRIX",
   },
   description:
     "A transparent forex workspace for market data, charts, and trading tools.",
