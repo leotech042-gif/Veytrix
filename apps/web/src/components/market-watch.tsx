@@ -708,6 +708,9 @@ export function MarketWatch({
                   >
                     {formattedChange(chg)}
                   </span>
+                  <small className={`watchlist-feed-tag ${!quote ? "missing" : quote.delayed ? "delayed" : "live"}`}>
+                    {!quote ? "NO QUOTE" : quote.delayed ? "DELAYED" : "LIVE"}
+                  </small>
                 </span>
               </Link>
             </li>
