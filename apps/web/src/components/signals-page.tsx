@@ -5,6 +5,10 @@ import type { SignalProviderStatus, TradingSignal } from "@veytrix/shared";
 import { getMarketQuotes, getSignalStatus, getSignals } from "@/lib/market-data-api";
 import { useMarketFavorites } from "./market-watch";
 
+const PREFERRED_PAIRS = [
+  "XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "XAGUSD", "GBPJPY",
+];
+
 function isSignalStatus(value: unknown): value is SignalProviderStatus {
   if (typeof value !== "object" || value === null) return false;
   const status = value as Record<string, unknown>;
@@ -82,8 +86,11 @@ export function SignalsPage() {
       );
       const requested = marketFavorites.length > 0
         ? marketFavorites.map((symbol) => symbol.toUpperCase())
-        : quotes.slice(0, 8).map((quote) => quote.instrument.toUpperCase());
-      const pairs = requested.filter((symbol) => available.has(symbol));
+        : PREFERRED_PAIRS.filter((symbol) => available.has(symbol));
+      const pairs = (requested.length > 0
+        ? requested
+        : quotes.map((quote) => quote.instrument.toUpperCase())
+      ).filter((symbol, index, all) => available.has(symbol) && all.indexOf(symbol) === index).slice(0, 8);
 
       if (pairs.length === 0) {
         setSignals([]);
