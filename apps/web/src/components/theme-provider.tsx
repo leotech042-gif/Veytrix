@@ -31,10 +31,10 @@ export interface UserPreferences {
 const defaults: UserPreferences = {
   theme: "system",
   defaultTimeframe: "H1",
-  chartBackground: "#ffffff",
-  bullishColor: "#8bd878",
-  bearishColor: "#ed7777",
-  accentColor: "#c6f36b",
+  chartBackground: "#0b1118",
+  bullishColor: "#26b88a",
+  bearishColor: "#e0646f",
+  accentColor: "#b79a68",
   defaultInstrument: "",
   showSma: false,
   showEma: false,
@@ -64,6 +64,11 @@ function parsePreferences(stored: string | null): UserPreferences {
     const value = JSON.parse(stored) as unknown;
     if (typeof value !== "object" || value === null) return defaults;
     const candidate = value as Partial<UserPreferences>;
+    const legacyDefaultPalette =
+      candidate.chartBackground === "#ffffff" &&
+      candidate.bullishColor === "#8bd878" &&
+      candidate.bearishColor === "#ed7777" &&
+      candidate.accentColor === "#c6f36b";
     return {
       theme: isThemePreference(candidate.theme)
         ? candidate.theme
@@ -75,10 +80,10 @@ function parsePreferences(stored: string | null): UserPreferences {
         )
           ? candidate.defaultTimeframe
           : defaults.defaultTimeframe,
-      chartBackground: color(candidate.chartBackground, defaults.chartBackground),
-      bullishColor: color(candidate.bullishColor, defaults.bullishColor),
-      bearishColor: color(candidate.bearishColor, defaults.bearishColor),
-      accentColor: color(candidate.accentColor, defaults.accentColor),
+      chartBackground: legacyDefaultPalette ? defaults.chartBackground : color(candidate.chartBackground, defaults.chartBackground),
+      bullishColor: legacyDefaultPalette ? defaults.bullishColor : color(candidate.bullishColor, defaults.bullishColor),
+      bearishColor: legacyDefaultPalette ? defaults.bearishColor : color(candidate.bearishColor, defaults.bearishColor),
+      accentColor: legacyDefaultPalette ? defaults.accentColor : color(candidate.accentColor, defaults.accentColor),
       defaultInstrument:
         typeof candidate.defaultInstrument === "string"
           ? candidate.defaultInstrument

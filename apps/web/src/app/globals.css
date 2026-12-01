@@ -460,3 +460,124 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .chart-timeframe-strip::-webkit-scrollbar { display:none; }
 .chart-timeframe-btn { min-width:34px; min-height:34px; padding:0 8px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--text-secondary); font-size:11px; font-weight:700; cursor:pointer; touch-action:manipulation; }
 .chart-timeframe-btn.active { color:var(--accent); border-color:var(--accent-dim); background:color-mix(in srgb,var(--accent) 12%,var(--surface)); }
+
+
+/* Market watch rows use the current component structure (star + linked quote row). */
+.watchlist-list {
+  display: grid;
+  list-style: none;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+}
+.watchlist-list .watchlist-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 76px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--watch-border, var(--border-subtle));
+  background: var(--watch-row, var(--surface));
+}
+.watchlist-star {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.watchlist-star[aria-pressed="true"] { color: var(--warning); }
+.watchlist-main {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) 54px minmax(78px, .55fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.watchlist-main .watch-pair-mark { flex-basis: 70px; width: 70px; }
+.watchlist-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.watchlist-meta strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.watchlist-meta > span {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.watchlist-main .watchlist-spark { width: 54px; height: 28px; }
+.watchlist-main .watchlist-spark.empty { display: block; }
+.watchlist-main .watchlist-price { min-width: 0; align-items: flex-end; }
+.watchlist-main .watchlist-price > strong { font-size: 13px; }
+.watchlist-main .chg {
+  min-width: 60px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--muted);
+  background: var(--surface-raised);
+  text-align: center;
+  font-size: 10px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.watchlist-main .chg.up {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, var(--surface));
+}
+.watchlist-main .chg.down {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+}
+.watchlist-list .watchlist-row.selected {
+  background: var(--surface-hover);
+}
+@media (min-width: 900px) {
+  .watchlist-list .watchlist-row { grid-template-columns: 34px minmax(0, 1fr); padding: 10px 20px; }
+  .watchlist-main { grid-template-columns: 76px minmax(0, 1fr) 76px minmax(100px, .45fr); gap: 12px; }
+  .watchlist-main .watchlist-spark { width: 76px; }
+}
+@media (max-width: 520px) {
+  .watchlist-list .watchlist-row { min-height: 68px; padding: 8px 9px; gap: 5px; }
+  .watchlist-main {
+    grid-template-columns: 58px minmax(0, 1fr) 38px minmax(68px, .55fr);
+    gap: 5px;
+  }
+  .watchlist-main .watch-pair-mark { flex-basis: 58px; width: 58px; }
+  .watchlist-main .watch-asset { flex-basis: 29px; width: 29px; height: 29px; }
+  .watchlist-main .watchlist-spark { width: 38px; height: 24px; }
+  .watchlist-main .watchlist-price > strong { font-size: 11px; }
+  .watchlist-main .chg { min-width: 54px; font-size: 9px; }
+}
+
+.watchlist-feed-tag {
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .65px;
+  line-height: 1;
+}
+.watchlist-feed-tag.live { color: var(--success); }
+.watchlist-feed-tag.delayed { color: var(--warning); }
+.watchlist-feed-tag.missing { color: var(--muted); }

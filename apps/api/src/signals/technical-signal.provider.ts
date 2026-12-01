@@ -55,22 +55,35 @@ interface SetupResult {
 export class TechnicalSignalProvider implements SignalProvider {
   private readonly logger = new Logger(TechnicalSignalProvider.name);
   private readonly signalCache = new Map<string, CachedSignal>();
-  private readonly signalCacheMs = 10 * 60_000;
+  private readonly signalCacheMs = 60_000;
 
   constructor(
     @Inject(MARKET_DATA_PROVIDER)
     private readonly marketData: MarketDataProvider,
   ) {}
 
-  getStatus(): SignalProviderStatus {
-    const open = isForexMarketOpen();
+  async getStatus(): Promise<SignalProviderStatus> {
+    const marketStatus = await this.marketData.getStatus();
+    if (marketStatus.state === "unconfigured") {
+      return {
+        state: "unconfigured",
+        provider: null,
+        message: `${marketStatus.message} Signal scanning requires a configured market-data provider.`,
+      };
+    }
+    if (marketStatus.state === "disconnected") {
+      return {
+        state: "disconnected",
+        provider: marketStatus.provider,
+        message: `${marketStatus.message} Signal scanning is paused until market data reconnects.`,
+      };
+    }
     return {
       state: "connected",
       provider: "Veytrix Technical Engine",
-      message: open
-        ? "Market open · multi-TF PA · setup on confluence"
-        : "Market closed · last bias held",
-      updatedAt: new Date().toISOString(),
+      message: `Analysing live quotes and historical candles from ${marketStatus.provider}. ${isForexMarketOpen() ? "Forex session open." : "Forex session closed."}`,
+      updatedAt: marketStatus.updatedAt,
+      ...(marketStatus.delayed ? { delayed: true } : {}),
     };
   }
 
@@ -81,12 +94,11 @@ export class TechnicalSignalProvider implements SignalProvider {
         ? ((await this.marketData.getInstruments()) as MarketInstrument[])
         : [];
 
-      if (!quotes.length && !query?.instrument) {
-        this.logger.warn("No quotes available for signal scan.");
+      if (!quotes.length) {
+        this.logger.warn("No current quotes available for signal scan.");
         return [];
       }
 
-      const marketOpen = isForexMarketOpen();
       const instrumentFilter = query?.instrument?.toUpperCase();
       const favorites = (query?.favorites ?? [])
         .map((s) => s.toUpperCase())
@@ -105,20 +117,20 @@ export class TechnicalSignalProvider implements SignalProvider {
       const deep = Boolean(instrumentFilter);
 
       for (const symbol of symbols) {
-        const cached = this.signalCache.get(symbol);
+        const quote = quotes.find(
+          (item) => item.instrument.toUpperCase() === symbol,
+        );
+        if (!quote) {
+          this.logger.debug(`Skipping ${symbol}: no current quote from the active provider.`);
+          continue;
+        }
+
+        const cacheKey = `${symbol}:${deep ? "deep" : "watchlist"}`;
+        const cached = this.signalCache.get(cacheKey);
         if (cached && Date.now() - cached.at < this.signalCacheMs) {
           signals.push(cached.signal);
           continue;
         }
-
-        const quote =
-          quotes.find((q) => q.instrument.toUpperCase() === symbol) ??
-          ({
-            instrument: symbol,
-            asOf: new Date().toISOString(),
-            last: undefined,
-            delayed: true,
-          } as MarketQuote);
 
         const instrument =
           instruments.find((i) => i.symbol.toUpperCase() === symbol) ??
@@ -129,6 +141,7 @@ export class TechnicalSignalProvider implements SignalProvider {
             pricePrecision: 5,
           } satisfies MarketInstrument);
 
+        const marketOpen = instrument.category === "crypto" ? true : isForexMarketOpen();
         const analysis = await this.analysePair(
           quote,
           instrument,
@@ -137,7 +150,7 @@ export class TechnicalSignalProvider implements SignalProvider {
         );
 
         if (analysis) {
-          this.signalCache.set(symbol, { at: Date.now(), signal: analysis });
+          this.signalCache.set(cacheKey, { at: Date.now(), signal: analysis });
           signals.push(analysis);
         }
 

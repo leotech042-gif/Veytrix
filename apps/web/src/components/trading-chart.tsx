@@ -17,6 +17,22 @@ const HEIGHT = 560;
 const PAD = { left: 12, right: 78, top: 28, bottom: 28 };
 const timeframes: ChartTimeframe[] = ["M1", "M3", "M5", "M15", "M30", "H1", "H4", "D1", "W1"];
 
+function isLightColor(hex: string): boolean {
+  const value = hex.replace("#", "");
+  if (!/^[0-9a-fA-F]{6}$/.test(value)) return false;
+  const channels = [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16) / 255);
+  const linear = channels.map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2] > 0.55;
+}
+
+function formatCandleTime(value: string, timeframe: ChartTimeframe): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return timeframe === "D1" || timeframe === "W1"
+    ? new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(date)
+    : new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+}
+
 function pairFlags(symbol: string): string {
   const s = symbol.toUpperCase().replace(/[^A-Z]/g, "");
   if (s.startsWith("XAU")) return "🥇";
@@ -89,7 +105,7 @@ export function TradingChart({
   const list = useMemo(() => instruments, [instruments]);
 
   const [selectedInstrument, setSelectedInstrument] = useState(initialInstrument);
-  const [timeframe, setTimeframe] = useState<ChartTimeframe>("M5");
+  const [timeframe, setTimeframe] = useState<ChartTimeframe>("H1");
   const [candles, setCandles] = useState<MarketCandle[]>([]);
   const [signal, setSignal] = useState<TradingSignal | null>(null);
   const [loading, setLoading] = useState(true);
@@ -121,11 +137,10 @@ export function TradingChart({
     list.find((item) => item.symbol === symbol) ??
     instruments.find((item) => item.symbol === symbol);
 
-  const background = preferences.chartBackground || "#0e141d";
-  const bullish = preferences.bullishColor || "#26a69a";
-  const bearish = preferences.bearishColor || "#ef5350";
-  const isLight =
-    background.toLowerCase() === "#ffffff" || background.toLowerCase() === "#fff";
+  const background = preferences.chartBackground || "#0b1118";
+  const bullish = preferences.bullishColor || "#26b88a";
+  const bearish = preferences.bearishColor || "#e0646f";
+  const isLight = isLightColor(background);
 
   const load = useCallback(async () => {
     if (!symbol) {
@@ -156,6 +171,16 @@ export function TradingChart({
       setLoading(false);
     }
   }, [symbol, timeframe]);
+
+  useEffect(() => {
+    setTimeframe(preferences.defaultTimeframe);
+  }, [preferences.defaultTimeframe]);
+
+  useEffect(() => {
+    if (!selectedInstrument && preferences.defaultInstrument) {
+      setSelectedInstrument(preferences.defaultInstrument);
+    }
+  }, [preferences.defaultInstrument, selectedInstrument]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -215,16 +240,10 @@ export function TradingChart({
   }, []);
 
   const values = candles.map((c) => c.close);
-  const signalPrices = [
-    signal?.entry,
-    signal?.stopLoss,
-    signal?.takeProfit1,
-    signal?.takeProfit2,
-    signal?.takeProfit3 ?? signal?.takeProfit,
-  ].filter((v): v is number => v != null && Number.isFinite(v));
-
-  const high = candles.length ? Math.max(...candles.map((c) => c.high), ...signalPrices) : 1;
-  const low = candles.length ? Math.min(...candles.map((c) => c.low), ...signalPrices) : 0;
+  // Keep the price scale anchored to candle data. Distant TP/SL levels must not
+  // flatten the candles by expanding the chart to fit every signal level.
+  const high = candles.length ? Math.max(...candles.map((c) => c.high)) : 1;
+  const low = candles.length ? Math.min(...candles.map((c) => c.low)) : 0;
   const range = Math.max(high - low, Math.abs(high) * 0.0001, 0.000001);
   const plotW = WIDTH - PAD.left - PAD.right;
   const plotH = HEIGHT - PAD.top - PAD.bottom;
@@ -763,6 +782,63 @@ export function TradingChart({
               <text x={PAD.left + 4} y={top + 9} fill={isLight ? "#64748b" : "#94a3b8"} fontSize="10">VOLUME</text>
             </g>;
           })() : null}
+          {candles.length > 1 ? Array.from({ length: 5 }, (_, tick) => {
+            const index = Math.round((tick / 4) * (candles.length - 1));
+            const xx = x(index);
+            return (
+              <g key={`time-${tick}`}>
+                <line
+                  x1={xx}
+                  x2={xx}
+                  y1={PAD.top}
+                  y2={HEIGHT - PAD.bottom}
+                  stroke={isLight ? "#d9e0e8" : "#273244"}
+                  strokeWidth="1"
+                  strokeOpacity=".38"
+                />
+                <text
+                  x={xx}
+                  y={HEIGHT - 8}
+                  textAnchor={tick === 0 ? "start" : tick === 4 ? "end" : "middle"}
+                  fill={isLight ? "#64748b" : "#8391a6"}
+                  fontSize="10"
+                >
+                  {formatCandleTime(candles[index].time, timeframe)}
+                </text>
+              </g>
+            );
+          }) : null}
+          {lastClose != null ? (
+            <g>
+              <line
+                x1={PAD.left}
+                x2={WIDTH - PAD.right}
+                y1={y(lastClose)}
+                y2={y(lastClose)}
+                stroke={change != null && change >= 0 ? bullish : bearish}
+                strokeWidth="1"
+                strokeDasharray="3 4"
+                strokeOpacity=".8"
+              />
+              <rect
+                x={WIDTH - PAD.right + 1}
+                y={y(lastClose) - 9}
+                width={PAD.right - 4}
+                height="18"
+                rx="3"
+                fill={change != null && change >= 0 ? bullish : bearish}
+              />
+              <text
+                x={WIDTH - PAD.right + 5}
+                y={y(lastClose) + 4}
+                fill="#081018"
+                fontSize="10"
+                fontWeight="700"
+              >
+                {lastClose.toFixed(precision)}
+              </text>
+            </g>
+          ) : null}
           {crosshair ? (
             <g pointerEvents="none" stroke={isLight ? "#64748b" : "#cbd5e1"} strokeWidth="1" strokeDasharray="3 4">
               <line x1={crosshair.x} x2={crosshair.x} y1={PAD.top} y2={HEIGHT - PAD.bottom} />

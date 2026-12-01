@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { SignalProviderStatus, TradingSignal } from "@veytrix/shared";
-import { getSignalStatus, getSignals } from "@/lib/market-data-api";
+import { getMarketQuotes, getSignalStatus, getSignals } from "@/lib/market-data-api";
 import { useMarketFavorites } from "./market-watch";
 
-const DEFAULT_PAIRS = [
-  "EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "AUDUSD", "USDCAD", "XAGUSD", "GBPJPY",
+const PREFERRED_PAIRS = [
+  "XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "XAGUSD", "GBPJPY",
 ];
 
 function isSignalStatus(value: unknown): value is SignalProviderStatus {
@@ -65,95 +65,91 @@ export function SignalsPage() {
   const [expandedBiasIds, setExpandedBiasIds] = useState<string[]>([]);
   const [scanError, setScanError] = useState<string | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
     setRefreshing(true);
     setScanError(null);
     try {
       const st = await getSignalStatus();
-      if (!isSignalStatus(st)) throw new Error("Invalid status");
+      if (!isSignalStatus(st)) throw new Error("Invalid signal status response.");
       setStatus(st);
       if (st.state !== "connected") {
         setSignals([]);
+        setScanError(st.message);
         return;
       }
-      const pairs =
-        marketFavorites.length > 0 ? marketFavorites : DEFAULT_PAIRS;
+
+      // Scan only symbols for which the active market provider has returned
+      // a real quote. Never show a connected scanner with fabricated pairs.
+      const quotes = await getMarketQuotes();
+      const available = new Set(
+        quotes.map((quote) => quote.instrument.toUpperCase()),
+      );
+      const requested = marketFavorites.length > 0
+        ? marketFavorites.map((symbol) => symbol.toUpperCase())
+        : PREFERRED_PAIRS.filter((symbol) => available.has(symbol));
+      const pairs = (requested.length > 0
+        ? requested
+        : quotes.map((quote) => quote.instrument.toUpperCase())
+      ).filter((symbol, index, all) => available.has(symbol) && all.indexOf(symbol) === index).slice(0, 8);
+
+      if (pairs.length === 0) {
+        setSignals([]);
+        setScanError(
+          marketFavorites.length > 0
+            ? "Your watchlist has no current quotes from the connected provider. Check market-data access or choose instruments with available quotes."
+            : "The connected provider has not returned any current quotes to scan.",
+        );
+        return;
+      }
+
       const raw = await getSignals({ favorites: pairs });
       if (!Array.isArray(raw) || !raw.every(isTradingSignal)) {
-        setSignals([]);
-        return;
+        throw new Error("The signal engine returned an invalid response.");
       }
       setSignals(sortSignals(raw));
+      if (raw.length === 0) {
+        setScanError("No directional bias or valid entry setup currently meets the analysis rules for the quoted instruments.");
+      }
     } catch (e) {
       setSignals([]);
       setScanError(
         e instanceof Error
           ? e.message
-          : "Signal scan failed. Check that the Veytrix API is running.",
+          : "Signal scan failed. Check market-data access and the Veytrix API.",
       );
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }
+  }, [marketFavorites]);
 
   useEffect(() => {
-    let active = true;
-
-    const loadInitialSignals = async () => {
-      try {
-        const st = await getSignalStatus();
-        if (!active) return;
-        if (!isSignalStatus(st)) throw new Error("Invalid status");
-        setStatus(st);
-
-        if (st.state !== "connected") {
-          setSignals([]);
-          return;
-        }
-
-        const pairs =
-          marketFavorites.length > 0 ? marketFavorites : DEFAULT_PAIRS;
-        const raw = await getSignals({ favorites: pairs });
-        if (!active) return;
-        if (!Array.isArray(raw) || !raw.every(isTradingSignal)) {
-          setSignals([]);
-          return;
-        }
-        setSignals(sortSignals(raw));
-      } catch (e) {
-        if (!active) return;
-        setSignals([]);
-        setScanError(
-          e instanceof Error
-            ? e.message
-            : "Signal scan failed. Check that the Veytrix API is running.",
-        );
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-
-    void loadInitialSignals();
-    return () => {
-      active = false;
-    };
-    // Load the initial room state once; manual rescans use the current favourites.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void load();
+  }, [load]);
 
   async function scanOne(s: string) {
     setRefreshing(true);
     setScanError(null);
     try {
+      const quotes = await getMarketQuotes();
+      if (!quotes.some((quote) => quote.instrument.toUpperCase() === s.toUpperCase())) {
+        setSignals([]);
+        setScanError(`No current market quote is available for ${s.toUpperCase()} from the connected provider.`);
+        return;
+      }
       const raw = await getSignals({ instrument: s });
-      if (Array.isArray(raw) && raw.every(isTradingSignal)) {
-        setSignals(sortSignals(raw));
+      if (!Array.isArray(raw) || !raw.every(isTradingSignal)) {
+        throw new Error("The signal engine returned an invalid response.");
+      }
+      setSignals(sortSignals(raw));
+      if (raw.length === 0) {
+        setScanError(`No valid bias or entry setup currently meets the analysis rules for ${s.toUpperCase()}.`);
       }
     } catch (e) {
       setScanError(e instanceof Error ? e.message : "Scan failed");
     } finally {
       setRefreshing(false);
+      setLoading(false);
     }
   }
 
