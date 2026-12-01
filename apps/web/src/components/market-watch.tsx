@@ -22,7 +22,6 @@ import {
   getMarketStatus,
   MarketDataApiError,
 } from "@/lib/market-data-api";
-import { connectMarketSocket } from "@/lib/market-socket";
 
 const categories: { value: MarketCategory | "all"; label: string }[] = [
   { value: "all", label: "All markets" },
@@ -177,80 +176,24 @@ export function useMarketFeed(): MarketFeed {
     void refresh();
   }, [refresh]);
 
-  // Live quotes via WebSocket; fall back to HTTP poll if socket is down
+  // The API currently exposes HTTP routes only; refresh through that real
+  // endpoint instead of opening a WebSocket route that the server does not host.
   useEffect(() => {
-    let pollTimer: number | undefined;
-    let socketLive = false;
+    let active = true;
+    let timer: number | undefined;
 
-    const startPoll = () => {
-      if (pollTimer !== undefined) return;
-      const loop = async () => {
+    const scheduleRefresh = () => {
+      timer = window.setTimeout(async () => {
+        if (!active) return;
         await refresh();
-        pollTimer = window.setTimeout(loop, 30_000);
-      };
-      void loop();
+        if (active) scheduleRefresh();
+      }, 30_000);
     };
 
-    const stopPoll = () => {
-      if (pollTimer !== undefined) {
-        window.clearTimeout(pollTimer);
-        pollTimer = undefined;
-      }
-    };
-
-    const disconnect = connectMarketSocket({
-      onOpen: () => {
-        socketLive = true;
-        stopPoll();
-      },
-      onClose: () => {
-        socketLive = false;
-        startPoll();
-      },
-      onError: () => {
-        socketLive = false;
-      },
-      onQuotes: (next) => {
-        if (!next.every(isQuote)) return;
-        setQuotes(next);
-        setQuoteError(null);
-        setLoading(false);
-        setRefreshing(false);
-      },
-      onStatus: (state, provider, message) => {
-        if (state === "connected" && provider) {
-          setStatus({
-            state: "connected",
-            provider,
-            message,
-            updatedAt: new Date().toISOString(),
-          });
-          setError(null);
-        } else if (state === "unconfigured") {
-          setStatus({
-            state: "unconfigured",
-            provider: null,
-            message,
-          });
-        } else if (state === "disconnected" && provider) {
-          setStatus({
-            state: "disconnected",
-            provider,
-            message,
-          });
-        }
-      },
-    });
-
-    // If WS does not open quickly, keep HTTP polling
-    const safety = window.setTimeout(() => {
-      if (!socketLive) startPoll();
-    }, 4_000);
-
+    scheduleRefresh();
     return () => {
-      window.clearTimeout(safety);
-      stopPoll();
-      disconnect();
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [refresh]);
 
@@ -775,7 +718,7 @@ export function MarketWatch({
       <div className="watchlist-footer">
         <span>
           {feed.refreshing ? "Refreshing…" : feed.status?.provider ?? "Veytrix"}{" "}
-          · {feed.quotes.length} quotes · live via WebSocket when available
+          · {feed.quotes.length} quotes · refreshes every 30s
         </span>
       </div>
     </section>
