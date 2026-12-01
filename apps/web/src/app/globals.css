@@ -570,3 +570,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   .watchlist-main .watchlist-price > strong { font-size: 11px; }
   .watchlist-main .chg { min-width: 54px; font-size: 9px; }
 }
+
+.watchlist-feed-tag {
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .65px;
+  line-height: 1;
+}
+.watchlist-feed-tag.live { color: var(--success); }
+.watchlist-feed-tag.delayed { color: var(--warning); }
+.watchlist-feed-tag.missing { color: var(--muted); }
