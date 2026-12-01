@@ -17,6 +17,14 @@ const HEIGHT = 560;
 const PAD = { left: 12, right: 78, top: 28, bottom: 28 };
 const timeframes: ChartTimeframe[] = ["M1", "M3", "M5", "M15", "M30", "H1", "H4", "D1", "W1"];
 
+function isLightColor(hex: string): boolean {
+  const value = hex.replace("#", "");
+  if (!/^[0-9a-fA-F]{6}$/.test(value)) return false;
+  const channels = [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16) / 255);
+  const linear = channels.map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2] > 0.55;
+}
+
 function pairFlags(symbol: string): string {
   const s = symbol.toUpperCase().replace(/[^A-Z]/g, "");
   if (s.startsWith("XAU")) return "🥇";
@@ -89,7 +97,7 @@ export function TradingChart({
   const list = useMemo(() => instruments, [instruments]);
 
   const [selectedInstrument, setSelectedInstrument] = useState(initialInstrument);
-  const [timeframe, setTimeframe] = useState<ChartTimeframe>("M5");
+  const [timeframe, setTimeframe] = useState<ChartTimeframe>("H1");
   const [candles, setCandles] = useState<MarketCandle[]>([]);
   const [signal, setSignal] = useState<TradingSignal | null>(null);
   const [loading, setLoading] = useState(true);
@@ -121,11 +129,10 @@ export function TradingChart({
     list.find((item) => item.symbol === symbol) ??
     instruments.find((item) => item.symbol === symbol);
 
-  const background = preferences.chartBackground || "#0e141d";
-  const bullish = preferences.bullishColor || "#26a69a";
-  const bearish = preferences.bearishColor || "#ef5350";
-  const isLight =
-    background.toLowerCase() === "#ffffff" || background.toLowerCase() === "#fff";
+  const background = preferences.chartBackground || "#0b1118";
+  const bullish = preferences.bullishColor || "#26b88a";
+  const bearish = preferences.bearishColor || "#e0646f";
+  const isLight = isLightColor(background);
 
   const load = useCallback(async () => {
     if (!symbol) {
@@ -156,6 +163,16 @@ export function TradingChart({
       setLoading(false);
     }
   }, [symbol, timeframe]);
+
+  useEffect(() => {
+    setTimeframe(preferences.defaultTimeframe);
+  }, [preferences.defaultTimeframe]);
+
+  useEffect(() => {
+    if (!selectedInstrument && preferences.defaultInstrument) {
+      setSelectedInstrument(preferences.defaultInstrument);
+    }
+  }, [preferences.defaultInstrument, selectedInstrument]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -215,16 +232,10 @@ export function TradingChart({
   }, []);
 
   const values = candles.map((c) => c.close);
-  const signalPrices = [
-    signal?.entry,
-    signal?.stopLoss,
-    signal?.takeProfit1,
-    signal?.takeProfit2,
-    signal?.takeProfit3 ?? signal?.takeProfit,
-  ].filter((v): v is number => v != null && Number.isFinite(v));
-
-  const high = candles.length ? Math.max(...candles.map((c) => c.high), ...signalPrices) : 1;
-  const low = candles.length ? Math.min(...candles.map((c) => c.low), ...signalPrices) : 0;
+  // Keep the price scale anchored to candle data. Distant TP/SL levels must not
+  // flatten the candles by expanding the chart to fit every signal level.
+  const high = candles.length ? Math.max(...candles.map((c) => c.high)) : 1;
+  const low = candles.length ? Math.min(...candles.map((c) => c.low)) : 0;
   const range = Math.max(high - low, Math.abs(high) * 0.0001, 0.000001);
   const plotW = WIDTH - PAD.left - PAD.right;
   const plotH = HEIGHT - PAD.top - PAD.bottom;
