@@ -1,6 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <circle cx="32" cy="32" r="28" stroke="#c4a574" stroke-width="2" fill="none" opacity="0.7"/>
-  <circle cx="32" cy="32" r="18" fill="#2a2620"/>
-  <circle cx="32" cy="32" r="12" fill="#c4a574" opacity="0.9"/>
-  <circle cx="32" cy="32" r="5" fill="#1a1510"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-labelledby="title">
+  <title id="title">Veytrix</title>
+  <defs>
+    <linearGradient id="platinum" x1="20" y1="10" x2="88" y2="116" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/><stop offset=".38" stop-color="#C9CED6"/><stop offset=".72" stop-color="#858D99"/><stop offset="1" stop-color="#E7E9ED"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="48" y1="105" x2="112" y2="28" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8D682F"/><stop offset=".42" stop-color="#D9B56D"/><stop offset=".76" stop-color="#F1D18C"/><stop offset="1" stop-color="#A77A38"/>
+    </linearGradient>
+  </defs>
+  <path d="M9 15h29l28 59 28-59h29L70 113a7 7 0 0 1-12 0L9 15Z" fill="url(#platinum)"/>
+  <path d="M65 83 112 15h11L72 112a7 7 0 0 1-12 1l-5-9 10-21Z" fill="url(#gold)"/>
+  <path d="m38 15 26 56-8 16L9 15h29Z" fill="#F5F6F8" opacity=".22"/>
 </svg>
