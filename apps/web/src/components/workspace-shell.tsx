@@ -167,7 +167,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           <div className="vx-top-left">
             <Link className="brand" href="/charts">
               <img src="/logo.svg" alt="" width={24} height={24} />
-              <span>Veytrix</span>
+              <span style={{ letterSpacing: "0.16em", fontSize: 12, fontWeight: 800 }}>VEYTRIX</span>
             </Link>
             <span className="market-state">
               <span className={`state-dot${isConnected ? " connected" : ""}`} />
