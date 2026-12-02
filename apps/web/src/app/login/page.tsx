@@ -31,7 +31,7 @@ export default function LoginPage() {
       <div className="login-card">
         <div className="login-brand">
           <img src="/logo.svg" alt="" width={40} height={40} className="brand-logo" />
-          <span>Veytrix</span>
+          <span style={{ letterSpacing: "0.16em", fontSize: 18, fontWeight: 800 }}>VEYTRIX</span>
         </div>
         <h1>Sign in</h1>
         <p className="login-sub">Access your workspace</p>
