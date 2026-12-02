@@ -128,7 +128,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       <aside className="sidebar">
         <Link className="brand" href="/" aria-label="Veytrix home">
           <img src="/logo.svg" alt="" className="brand-logo" width={32} height={32} />
-          Veytrix
+          <span style={{ letterSpacing: "0.16em", fontSize: 12, fontWeight: 800 }}>VEYTRIX</span>
         </Link>
         <nav className="desktop-nav" aria-label="Main">
           <p className="nav-label">Workspace</p>
@@ -166,7 +166,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         <header className="topbar">
           <Link className="brand" href="/">
             <img src="/logo.svg" alt="" className="brand-logo" width={28} height={28} />
-            Veytrix
+            <span style={{ letterSpacing: "0.16em", fontSize: 12, fontWeight: 800 }}>VEYTRIX</span>
           </Link>
           <div className="top-actions">
             <span className="market-state">
