@@ -2,44 +2,41 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { getMarketStatus } from "@/lib/market-data-api";
 import type { MarketDataStatus } from "@veytrix/shared";
 import { ThemeToggle } from "./theme-toggle";
 import { useHydrated } from "./theme-provider";
-import {
-  NotificationBell,
-  NotificationsProvider,
-} from "./notifications";
-import { TradingChart } from "./trading-chart";
-import { useMarketFeed } from "./market-watch";
-import { VeytrixLoader } from "./veytrix-loader";
 
-const navItems = [
-  { href: "/charts", label: "Chart" },
-  { href: "/signals", label: "Signals" },
-  { href: "/markets", label: "Markets" },
-  { href: "/fundamentals", label: "News" },
-  { href: "/settings", label: "Settings" },
-  { href: "/faq", label: "FAQ" },
-] as const;
-
-const bottomNav = [
+const desktopNav = [
+  { href: "/", label: "Home", icon: "home" },
   { href: "/signals", label: "Signals", icon: "signals" },
-  { href: "/markets", label: "Markets", icon: "markets" },
   { href: "/charts", label: "Chart", icon: "chart" },
   { href: "/fundamentals", label: "News", icon: "news" },
   { href: "/settings", label: "Settings", icon: "settings" },
-] as const;
+  { href: "/markets", label: "Markets", icon: "markets" },
+  { href: "/faq", label: "FAQ", icon: "faq" },
+];
+
+const bottomNav = [
+  { href: "/", label: "Home", icon: "home" },
+  { href: "/signals", label: "Signals", icon: "signals" },
+  { href: "/charts", label: "Chart", icon: "chart" },
+  { href: "/fundamentals", label: "News", icon: "news" },
+  { href: "/settings", label: "Settings", icon: "settings" },
+];
 
 function NavIcon({ name, active }: { name: string; active?: boolean }) {
   const c = active ? "var(--accent)" : "currentColor";
-  const s = 20;
+  const s = 22;
   switch (name) {
-    case "chart":
+    case "home":
       return (
         <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="1.8">
-          <path d="M4 19h16M6 16l3-5 3 3 4-7 2 3" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
         </svg>
       );
     case "signals":
@@ -48,17 +45,17 @@ function NavIcon({ name, active }: { name: string; active?: boolean }) {
           <path d="M4 19V12M9 19V5M14 19v-7M19 19V9" strokeLinecap="round" />
         </svg>
       );
-    case "markets":
+    case "chart":
       return (
         <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="1.8">
-          <path d="M4 6h16M4 12h16M4 18h10" strokeLinecap="round" />
+          <path d="M4 19h16M6 16l3-5 3 3 4-7 2 3" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       );
     case "news":
       return (
         <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="1.8">
-          <rect x="4" y="5" width="16" height="14" rx="2" />
-          <path d="M8 9h8M8 13h5" strokeLinecap="round" />
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18" />
         </svg>
       );
     case "settings":
@@ -69,7 +66,7 @@ function NavIcon({ name, active }: { name: string; active?: boolean }) {
         </svg>
       );
     default:
-      return null;
+      return <span>•</span>;
   }
 }
 
@@ -106,192 +103,119 @@ function connectionLabel(state: StatusState): string {
   if (state.kind === "checking") return "Checking";
   if (state.kind === "error") return "Offline";
   if (state.status.state === "connected") {
-    return state.status.delayed ? "Delayed" : "Live";
+    return state.status.delayed ? "Delayed" : "Live feed";
   }
   if (state.status.state === "disconnected") return "Disconnected";
   return "Not set";
 }
 
-/** Route feedback is confined to the selected room; the chart remains interactive. */
-function RoomRouteLoader() {
-  const pathname = usePathname();
-  const [visible, setVisible] = useState(false);
-  const first = useRef(true);
-
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    setVisible(true);
-    const timer = window.setTimeout(() => setVisible(false), 450);
-    return () => window.clearTimeout(timer);
-  }, [pathname]);
-
-  if (!visible) return null;
-  return <VeytrixLoader variant="overlay" label="Loading room…" />;
-}
-
-function ShellInner({ children }: { children: React.ReactNode }) {
+export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const connection = useMarketConnection();
   const hydrated = useHydrated();
-  const feed = useMarketFeed();
-  const [roomWidth, setRoomWidth] = useState(420);
-  const [roomPreference, setRoomPreference] = useState<{
-    pathname: string;
-    open: boolean;
-  } | null>(null);
-  const workspaceRef = useRef<HTMLDivElement>(null);
   const visibleConnection: StatusState = hydrated ? connection : { kind: "checking" };
   const isConnected =
     visibleConnection.kind === "ready" &&
     visibleConnection.status.state === "connected" &&
     !visibleConnection.status.delayed;
-  const onChart = pathname.startsWith("/charts");
-  const isSettings = pathname.startsWith("/settings");
-  const showSideRoom = !onChart && !isSettings;
-  const roomOpen =
-    roomPreference?.pathname === pathname ? roomPreference.open : showSideRoom;
-  const roomVisible = showSideRoom && roomOpen;
-
 
   if (pathname === "/login") {
     return <>{children}</>;
   }
 
   return (
-    <div className="app-shell vx-shell">
+    <div className="app-shell">
+      <aside className="sidebar">
+        <Link className="brand" href="/" aria-label="Veytrix home">
+          <img src="/logo.svg" alt="" className="brand-logo" width={32} height={32} />
+          <span style={{ letterSpacing: "0.16em", fontSize: 12, fontWeight: 800 }}>VEYTRIX</span>
+        </Link>
+        <nav className="desktop-nav" aria-label="Main">
+          <p className="nav-label">Workspace</p>
+          <div className="nav-list">
+            {desktopNav.map((item) => {
+              const active =
+                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  className={`nav-item${active ? " active" : ""}`}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                >
+                  <span className="nav-icon">
+                    <NavIcon name={item.icon} active={active} />
+                  </span>
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="connection-card">
+            <div className="connection-title">
+              <span className={`state-dot${isConnected ? " connected" : ""}`} />
+              {connectionLabel(visibleConnection)}
+            </div>
+          </div>
+        </div>
+      </aside>
+
       <div className="workspace-main">
-        <header className="topbar vx-topbar">
-          <div className="vx-top-left">
-            <Link className="brand" href="/charts">
-              <img src="/logo.svg" alt="" width={24} height={24} />
-              <span style={{ letterSpacing: "0.16em", fontSize: 12, fontWeight: 800 }}>VEYTRIX</span>
-            </Link>
+        <header className="topbar">
+          <Link className="brand" href="/">
+            <img src="/logo.svg" alt="" className="brand-logo" width={28} height={28} />
+            <span style={{ letterSpacing: "0.16em", fontSize: 12, fontWeight: 800 }}>VEYTRIX</span>
+          </Link>
+          <div className="top-actions">
             <span className="market-state">
               <span className={`state-dot${isConnected ? " connected" : ""}`} />
               {connectionLabel(visibleConnection)}
             </span>
-          </div>
-
-          <div className="vx-top-right">
-            <nav className="vx-top-nav" aria-label="Workspace">
-              {navItems.map((item) => {
-                const active = pathname.startsWith(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`vx-top-link${active ? " active" : ""}`}
-                    aria-current={active ? "page" : undefined}
-                    aria-expanded={showSideRoom && active ? roomOpen : undefined}
-                    onClick={(event) => {
-                      if (active && showSideRoom) {
-                        event.preventDefault();
-                        setRoomPreference({ pathname, open: !roomOpen });
-                      }
-                    }}
-                  >
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </nav>
-            <NotificationBell />
             <ThemeToggle />
           </div>
         </header>
 
-        <div
-          ref={workspaceRef}
-          className={`vx-body${showSideRoom ? " with-room" : ""}${isSettings ? " settings-fullscreen" : ""}`}
-        >
-          {showSideRoom ? (
-            <div className="vx-chart-pane desktop-pane">
-              <TradingChart instruments={feed.instruments} compact />
-            </div>
-          ) : null}
+        <main className="main-area">{children}</main>
 
-          {roomVisible ? (
-            <div
-              className="vx-room-resizer"
-              role="separator"
-              aria-label="Resize chart and room panels"
-              aria-orientation="vertical"
-              aria-valuemin={280}
-              aria-valuemax={720}
-              aria-valuenow={roomWidth}
-              tabIndex={0}
-              onPointerDown={(event) => {
-                event.currentTarget.setPointerCapture(event.pointerId);
-              }}
-              onPointerMove={(event) => {
-                if (event.buttons !== 1 || !workspaceRef.current) return;
-                const bounds = workspaceRef.current.getBoundingClientRect();
-                const nextWidth = Math.min(720, Math.max(280, bounds.right - event.clientX));
-                setRoomWidth(nextWidth);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                  event.preventDefault();
-                  setRoomWidth((width) =>
-                    Math.min(720, Math.max(280, width + (event.key === "ArrowLeft" ? 20 : -20))),
-                  );
-                }
-                if (event.key === "Home") setRoomWidth(280);
-                if (event.key === "End") setRoomWidth(720);
-              }}
-              onDoubleClick={() => setRoomWidth(420)}
-              title="Drag to resize · double-click to reset"
-            />
-          ) : null}
-
-          <main
-            className={`main-area vx-room-pane${onChart ? " is-chart" : ""}${isSettings ? " is-settings" : ""}`}
-            style={roomVisible ? { width: roomWidth, flexBasis: roomWidth } : undefined}
-            hidden={showSideRoom && !roomOpen}
-          >
-            {roomVisible ? <RoomRouteLoader /> : null}
-            {children}
-          </main>
-        </div>
-
-        <div className="mobile-nav-dock">
-          <Link href="/terminal" className="mobile-home-return" aria-label="Return to Veytrix home" title="Home">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M19 12H5M12 19l-7-7 7-7" />
-            </svg>
-          </Link>
-          <nav className="mobile-bottom-nav mt5-nav" aria-label="Primary">
+        <nav className="mobile-bottom-nav" aria-label="Primary">
           {bottomNav.map((item) => {
-            const active = pathname.startsWith(item.href);
-            const isChart = item.href === "/charts";
+            const active =
+              item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
             return (
               <Link
                 key={item.href}
+                className={`mobile-bottom-item${active ? " active" : ""}`}
                 href={item.href}
-                className={`mobile-bottom-item${active ? " active" : ""}${isChart ? " mt5-center" : ""}`}
                 aria-current={active ? "page" : undefined}
               >
-                <span className="mt5-ico">
-                  <NavIcon name={item.icon} active={active} />
-                </span>
+                <NavIcon name={item.icon} active={active} />
                 <span>{item.label}</span>
               </Link>
             );
           })}
-          </nav>
-        </div>
+        </nav>
       </div>
     </div>
   );
 }
 
-export function WorkspaceShell({ children }: { children: React.ReactNode }) {
-  return (
-    <NotificationsProvider>
-      <ShellInner>{children}</ShellInner>
-    </NotificationsProvider>
-  );
+export function getOfficialSocialLinks() {
+  const links = [
+    {
+      label: "X",
+      url: process.env.NEXT_PUBLIC_SOCIAL_X_URL ?? "https://x.com/Veytrixofficial",
+      host: "x.com",
+    },
+  ];
+  return links.filter((link): link is typeof link & { url: string } => {
+    if (!link.url) return false;
+    try {
+      const url = new URL(link.url);
+      return url.protocol === "https:" && url.hostname.endsWith(link.host);
+    } catch {
+      return false;
+    }
+  });
 }
