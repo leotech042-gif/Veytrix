@@ -581,3 +581,182 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .watchlist-feed-tag.live { color: var(--success); }
 .watchlist-feed-tag.delayed { color: var(--warning); }
 .watchlist-feed-tag.missing { color: var(--muted); }
+
+/* TradingView chart embed — responsive controls and fluid chart surface. */
+.trading-chart-panel:not(.chart-alien) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.trading-chart-panel:not(.chart-alien) .chart-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 8px 0 10px;
+}
+.trading-chart-panel:not(.chart-alien) .select-field {
+  flex: 0 1 210px;
+  min-width: 0;
+  max-width: 240px;
+}
+.trading-chart-panel:not(.chart-alien) .select-field select {
+  min-width: 0;
+  max-width: 100%;
+}
+.trading-chart-panel:not(.chart-alien) .terminal-periods {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.trading-chart-panel:not(.chart-alien) .terminal-periods::-webkit-scrollbar {
+  display: none;
+}
+.trading-chart-panel:not(.chart-alien) .timeframe-button {
+  flex: 0 0 auto;
+  min-width: 36px;
+  min-height: 34px;
+  touch-action: manipulation;
+}
+.chart-indicator-toggles {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.chart-indicator-toggles label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.chart-indicator-toggles input {
+  accent-color: var(--accent);
+}
+.chart-toolbar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.chart-toolbar-actions button {
+  min-height: 34px;
+  padding: 0 11px;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.trading-chart-panel:not(.chart-alien) .chart-canvas-wrap {
+  display: flex;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 300px;
+}
+.trading-chart-panel:not(.chart-alien) .chart-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 300px;
+  height: min(60vh, 640px);
+}
+.trading-chart-panel:not(.chart-alien) .tradingview-widget-container__widget,
+.trading-chart-panel:not(.chart-alien) .tradingview-widget-generation {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.trading-chart-panel:not(.chart-alien) .tradingview-widget-container__widget iframe {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+.trading-chart-panel:not(.chart-alien) .chart-overlay {
+  pointer-events: none;
+}
+.chart-data-footer {
+  flex: 0 0 auto;
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.35;
+}
+.trading-chart-panel.compact:not(.chart-alien) {
+  padding: 10px;
+  gap: 4px;
+}
+.trading-chart-panel.compact:not(.chart-alien) .chart-toolbar {
+  gap: 5px;
+  margin: 4px 0 7px;
+}
+.trading-chart-panel.compact:not(.chart-alien) .chart-data-footer {
+  display: none;
+}
+@media (max-width: 700px) {
+  .trading-chart-panel:not(.chart-alien) {
+    padding: 10px;
+    gap: 6px;
+  }
+  .trading-chart-panel:not(.chart-alien) .chart-toolbar {
+    gap: 6px;
+    margin: 5px 0 7px;
+  }
+  .trading-chart-panel:not(.chart-alien) .select-field {
+    flex: 1 1 100%;
+    justify-content: space-between;
+    max-width: none;
+    padding: 7px 10px;
+  }
+  .trading-chart-panel:not(.chart-alien) .terminal-periods {
+    order: 2;
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    padding-bottom: 2px;
+  }
+  .chart-indicator-toggles {
+    order: 3;
+    flex: 1 1 auto;
+    gap: 7px 10px;
+  }
+  .chart-toolbar-actions {
+    order: 4;
+    margin-left: auto;
+  }
+  .trading-chart-panel:not(.chart-alien) .chart-canvas-wrap {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .trading-chart-panel:not(.chart-alien) .chart-canvas {
+    height: min(56vh, 540px);
+    min-height: 280px;
+  }
+}
+@media (max-width: 380px) {
+  .trading-chart-panel:not(.chart-alien) .timeframe-button {
+    min-width: 32px;
+    padding-inline: 6px;
+    font-size: 10px;
+  }
+  .chart-indicator-toggles label {
+    gap: 4px;
+    font-size: 11px;
+  }
+  .chart-toolbar-actions button {
+    padding-inline: 8px;
+    font-size: 11px;
+  }
+}
+
