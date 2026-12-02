@@ -1,5 +1,4 @@
-import { BadRequestException, Controller, Get, Inject, Query } from "@nestjs/common";
-import type { MarketNewsCategory } from "@veytrix/shared";
+import { Controller, Get, Inject, Query } from "@nestjs/common";
 import { FundamentalsService } from "./fundamentals.service";
 
 @Controller("fundamentals")
@@ -17,16 +16,5 @@ export class FundamentalsController {
   @Get("calendar")
   getCalendar(@Query("from") from?: string, @Query("to") to?: string) {
     return this.fundamentals.getCalendar(from, to);
-  }
-
-  @Get("news")
-  getNews(@Query("category") category?: string) {
-    if (category && category !== "forex" && category !== "general") {
-      throw new BadRequestException({
-        code: "INVALID_NEWS_CATEGORY",
-        message: "Category must be forex or general.",
-      });
-    }
-    return this.fundamentals.getNews((category as MarketNewsCategory) ?? "forex");
   }
 }

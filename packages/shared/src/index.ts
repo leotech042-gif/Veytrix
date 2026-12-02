@@ -7,7 +7,7 @@ export type MarketCategory =
   | "synthetic"
   | "other";
 
-export type ChartTimeframe = "M1" | "M3" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1" | "W1";
+export type ChartTimeframe = "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1" | "W1";
 
 export interface MarketInstrument {
   symbol: string;
@@ -71,7 +71,6 @@ export type FundDirection = "bullish" | "bearish" | "neutral" | "pending";
 export interface AffectedPair {
   symbol: string;
   bias: FundDirection;
-  note?: string;
 }
 
 export interface EconomicEvent {
@@ -92,20 +91,6 @@ export interface EconomicEvent {
   affectedPairs: AffectedPair[];
 }
 
-export type MarketNewsCategory = "forex" | "general";
-
-export interface MarketNewsArticle {
-  id: string;
-  category: MarketNewsCategory;
-  publishedAt: string;
-  headline: string;
-  summary: string;
-  source: string;
-  url: string;
-  image?: string;
-  related?: string;
-}
-
 export type SignalDirection = "bullish" | "bearish" | "neutral";
 
 export interface TradingSignal {
@@ -117,22 +102,11 @@ export interface TradingSignal {
   timeframe: ChartTimeframe;
   title: string;
   summary: string;
-  /** Technical structure and price-action context shown when bias is expanded. */
-  technicalExplanation?: string;
-  /** Recent released macro context for the instrument; not a price forecast. */
-  fundamentalExplanation?: string;
   createdAt: string;
   entry?: number;
   stopLoss?: number;
-  /** Primary / final target (usually TP3) */
   takeProfit?: number;
-  takeProfit1?: number;
-  takeProfit2?: number;
-  takeProfit3?: number;
-  /** Overall R:R to the final opposing-liquidity target; no fixed minimum. */
   riskReward?: number;
-  riskPips?: number;
-  rewardPips?: number;
   tags?: string[];
   marketOpen?: boolean;
   leanScore?: number;
