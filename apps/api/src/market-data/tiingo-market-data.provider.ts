@@ -372,6 +372,15 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       }
     }
 
+    // Keep previously valid instruments visible when one Tiingo product endpoint
+    // is temporarily unavailable, but mark those carried-forward values delayed.
+    const freshSymbols = new Set(quotes.map((quote) => quote.instrument.toUpperCase()));
+    for (const cached of this.cachedQuotes) {
+      if (!freshSymbols.has(cached.instrument.toUpperCase())) {
+        quotes.push({ ...cached, delayed: true });
+      }
+    }
+
     if (quotes.length === 0) {
       return this.useCachedQuotesOrThrow("Tiingo did not return any current FX or crypto prices.");
     }
