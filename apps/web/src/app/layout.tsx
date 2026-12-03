@@ -9,6 +9,7 @@ import "./news-ui.css";
 import "./chart-ui.css";
 import "./loader-ui.css";
 import "./shell-ui.css";
+import "./market-terminal.css";
 
 export const metadata: Metadata = {
   title: {
