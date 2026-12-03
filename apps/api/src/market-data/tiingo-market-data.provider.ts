@@ -354,7 +354,7 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
               const rows = Array.isArray(priceData) ? priceData : priceData && typeof priceData === "object" ? [priceData] : [];
               const latest = rows
                 .filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null)
-                .sort((a, b) => Date.parse(String(b.date ?? "")) - Date.parse(String(a.date ?? ""))[0];
+                .sort((a, b) => Date.parse(String(b.date ?? "")) - Date.parse(String(a.date ?? "")));
               const close = Number(latest?.close);
               if (!Number.isFinite(close) || close <= 0) continue;
 
