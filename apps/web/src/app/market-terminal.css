@@ -1,0 +1,352 @@
+/* Veytrix market terminal — precise, compact, responsive market rows. */
+.watchlist-screen {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0 20px;
+  overflow: visible;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+.watchlist-top {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 12px;
+}
+
+.watchlist-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.watchlist-search:focus-within {
+  border-color: var(--accent-dim);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.watchlist-search > span:first-child { font-size: 20px; line-height: 1; }
+.watchlist-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+.watchlist-search input::placeholder { color: var(--muted); opacity: 1; }
+.watchlist-search button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.watchlist-tabs {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.watchlist-tabs::-webkit-scrollbar { display: none; }
+.watchlist-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+.watchlist-tab span {
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.watchlist-tab.active {
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
+  box-shadow: none;
+}
+.watchlist-tab.active span { color: var(--accent); }
+
+.watchlist-columns {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: .09em;
+}
+.watchlist-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.watchlist-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 74px;
+  padding: 9px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  transition: background 140ms ease;
+}
+.watchlist-row:hover { background: var(--surface); }
+.watchlist-row.selected {
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+.watchlist-row.selected::before { display: none; }
+.watchlist-star {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.watchlist-star[aria-pressed="true"] { color: var(--accent); }
+
+.watchlist-main {
+  display: grid;
+  grid-template-columns: 54px minmax(100px, 1fr) 72px minmax(90px, auto);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.watch-pair-mark {
+  display: flex;
+  align-items: center;
+  flex: 0 0 54px;
+  width: 54px;
+}
+.watch-asset {
+  display: grid;
+  place-items: center;
+  flex: 0 0 29px;
+  width: 29px;
+  height: 29px;
+  overflow: hidden;
+  border: 2px solid var(--bg-elevated);
+  border-radius: 50%;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 750;
+}
+.watch-asset + .watch-asset { margin-left: -8px; }
+.watch-asset img { width: 100%; height: 100%; object-fit: cover; }
+.watch-asset--gold { background: #b18b43; color: #17120a; }
+.watch-asset--silver { background: #9ca3ad; color: #17191d; }
+.watch-asset--bitcoin { background: #d78b32; color: #17120a; }
+.watch-asset--ethereum { background: #53648e; color: #fff; }
+
+.watchlist-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.watchlist-meta strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: .015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.watchlist-meta > span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.watchlist-spark {
+  display: block;
+  width: 72px;
+  height: 28px;
+  overflow: visible;
+  color: var(--text-secondary);
+}
+.watchlist-spark path { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.watchlist-spark.empty { width: 72px; }
+.watchlist-price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.watchlist-price > strong {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.watchlist-price .chg {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+.watchlist-price .chg.up { color: var(--success); }
+.watchlist-price .chg.down { color: var(--danger); }
+.watchlist-feed-tag {
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: .06em;
+}
+.watchlist-feed-tag.live { color: var(--success); }
+.watchlist-feed-tag.delayed { color: var(--warning); }
+.watchlist-feed-tag.missing { color: var(--muted); }
+
+.watchlist-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 14px;
+  padding: 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.watchlist-empty strong { color: var(--text); font-size: 13px; }
+.watchlist-empty a { color: var(--accent); font-weight: 700; text-decoration: none; }
+.watchlist-screen > .inline-error { margin: 10px 14px; }
+.watchlist-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 14px 2px;
+  color: var(--muted);
+  font-size: 9px;
+}
+.watchlist-compact {
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.watchlist-compact .watchlist-top { padding: 10px 10px 8px; }
+.watchlist-compact .watchlist-tabs,
+.watchlist-compact .watchlist-columns { display: none; }
+.watchlist-compact .watchlist-search { height: 38px; border-radius: 9px; }
+.watchlist-compact .watchlist-row {
+  grid-template-columns: 24px minmax(0, 1fr);
+  min-height: 62px;
+  gap: 5px;
+  padding: 7px 8px;
+}
+.watchlist-compact .watchlist-main {
+  grid-template-columns: 46px minmax(70px, 1fr) 44px minmax(76px, auto);
+  gap: 6px;
+}
+.watchlist-compact .watch-pair-mark { flex-basis: 46px; width: 46px; }
+.watchlist-compact .watch-asset { flex-basis: 25px; width: 25px; height: 25px; font-size: 9px; }
+.watchlist-compact .watchlist-meta strong { font-size: 11px; }
+.watchlist-compact .watchlist-meta > span { font-size: 9px; }
+.watchlist-compact .watchlist-spark,
+.watchlist-compact .watchlist-spark.empty { width: 44px; height: 22px; }
+.watchlist-compact .watchlist-price > strong { font-size: 11px; }
+.watchlist-compact .watchlist-feed-tag { font-size: 7px; }
+.watchlist-compact .watchlist-footer { display: none; }
+
+@media (max-width: 640px) {
+  .watchlist-screen { border-radius: 12px; }
+  .watchlist-top { padding: 11px 11px 9px; gap: 9px; }
+  .watchlist-row { min-height: 68px; padding: 8px 9px; }
+  .watchlist-main {
+    grid-template-columns: 46px minmax(0, 1fr) minmax(84px, auto);
+    gap: 7px;
+  }
+  .watch-pair-mark { flex-basis: 46px; width: 46px; }
+  .watch-asset { flex-basis: 25px; width: 25px; height: 25px; font-size: 9px; }
+  .watchlist-spark { display: none; }
+  .watchlist-spark.empty { display: none; }
+  .watchlist-meta strong { font-size: 11px; }
+  .watchlist-meta > span { font-size: 9px; }
+  .watchlist-price > strong { font-size: 11px; }
+  .watchlist-price .chg { font-size: 9px; }
+  .watchlist-footer { padding: 8px 10px; font-size: 8px; }
+  .watchlist-compact .watchlist-main {
+    grid-template-columns: 42px minmax(0, 1fr) minmax(76px, auto);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .watchlist-search,
+  .watchlist-tab,
+  .watchlist-row { transition: none; }
+}
+
+.news-article-link {
+  display: inline-flex;
+  width: fit-content;
+  margin-top: 7px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.news-article-link:hover { text-decoration: underline; }
