@@ -99,6 +99,7 @@ export function TradingChart({
   const [selectedTimeframe, setSelectedTimeframe] =
     useState<ChartTimeframe | null>(null);
   const [fullScreen, setFullScreen] = useState(false);
+  const [activePanel, setActivePanel] = useState<"symbol" | "timeframe" | "indicators" | "chart" | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [widgetLoadResult, setWidgetLoadResult] =
     useState<WidgetLoadResult | null>(null);
@@ -189,6 +190,7 @@ export function TradingChart({
       style: "1",
       locale: "en",
       allow_symbol_change: false,
+      hide_top_toolbar: true,
       hide_side_toolbar: false,
       withdateranges: true,
       details: false,
@@ -271,92 +273,6 @@ export function TradingChart({
         fullScreen ? " chart-fullscreen" : ""
       }`}
     >
-      <div className="chart-toolbar">
-        <label className="select-field">
-          <span>Instrument</span>
-          <select
-            value={activeInstrument}
-            onChange={(event) => setSelectedInstrument(event.target.value)}
-          >
-            {favoriteInstruments.length === 0 && (
-              <option value="">No instruments available</option>
-            )}
-            {favoriteInstruments.map((item) => (
-              <option key={item.symbol} value={item.symbol}>
-                {item.symbol}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <div className="terminal-periods" role="group" aria-label="Timeframe">
-          {timeframes.map((item) => (
-            <button
-              key={item}
-              type="button"
-              className={`timeframe-button${
-                timeframe === item ? " active" : ""
-              }`}
-              onClick={() => setSelectedTimeframe(item)}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-
-        <div className="chart-indicator-toggles">
-          <label>
-            <input
-              type="checkbox"
-              checked={showSma}
-              onChange={(event) =>
-                updatePreferences({ showSma: event.target.checked })
-              }
-            />
-            MA
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={showEma}
-              onChange={(event) =>
-                updatePreferences({ showEma: event.target.checked })
-              }
-            />
-            EMA
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={showVolume}
-              onChange={(event) =>
-                updatePreferences({ showVolume: event.target.checked })
-              }
-            />
-            Volume
-          </label>
-        </div>
-
-        <div className="chart-toolbar-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => setReloadToken((token) => token + 1)}
-          >
-            Reload
-          </button>
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={toggleFullScreen}
-            aria-pressed={fullScreen}
-            aria-label={fullScreen ? "Exit full screen" : "View full screen"}
-          >
-            {fullScreen ? "Exit" : "Full"}
-          </button>
-        </div>
-      </div>
-
       <div className="chart-canvas-wrap">
         <div
           className="chart-canvas"
@@ -384,13 +300,49 @@ export function TradingChart({
         )}
       </div>
 
-      <div className="chart-data-footer">
-        <span>
-          {instrument
-            ? `TradingView chart · ${instrument.symbol} · ${instrument.displayName}`
-            : "TradingView chart"}
-        </span>
+      <div className="chart-bottom-dock" aria-label="Chart controls">
+        <button type="button" className={`chart-dock-control${activePanel === "symbol" ? " active" : ""}`} aria-expanded={activePanel === "symbol"} aria-controls="chart-control-panel" onClick={() => setActivePanel((panel) => panel === "symbol" ? null : "symbol")}>
+          <span className="chart-dock-kicker">MARKET</span><strong>{instrument?.symbol ?? "Select market"}</strong><span className="chart-dock-chevron">⌃</span>
+        </button>
+        <button type="button" className={`chart-dock-control chart-dock-timeframe${activePanel === "timeframe" ? " active" : ""}`} aria-expanded={activePanel === "timeframe"} aria-controls="chart-control-panel" onClick={() => setActivePanel((panel) => panel === "timeframe" ? null : "timeframe")}>
+          <span className="chart-dock-kicker">INTERVAL</span><strong>{timeframe}</strong><span className="chart-dock-chevron">⌃</span>
+        </button>
+        <button type="button" className={`chart-dock-icon${activePanel === "indicators" ? " active" : ""}`} aria-label="Indicators" aria-expanded={activePanel === "indicators"} aria-controls="chart-control-panel" onClick={() => setActivePanel((panel) => panel === "indicators" ? null : "indicators")}><span aria-hidden="true">ƒx</span><small>Indicators</small></button>
+        <button type="button" className={`chart-dock-icon${activePanel === "chart" ? " active" : ""}`} aria-label="Chart settings" aria-expanded={activePanel === "chart"} aria-controls="chart-control-panel" onClick={() => setActivePanel((panel) => panel === "chart" ? null : "chart")}><span aria-hidden="true">⚙</span><small>Chart</small></button>
+        <button type="button" className="chart-dock-icon chart-dock-fullscreen" onClick={toggleFullScreen} aria-pressed={fullScreen} aria-label={fullScreen ? "Exit full screen" : "View full screen"}><span aria-hidden="true">{fullScreen ? "↙" : "⛶"}</span><small>{fullScreen ? "Exit" : "Expand"}</small></button>
       </div>
+      {activePanel && (
+        <section className="chart-control-panel" id="chart-control-panel" aria-label={`${activePanel} controls`}>
+          <div className="chart-control-panel-head">
+            <strong>{activePanel === "symbol" ? "Choose market" : activePanel === "timeframe" ? "Chart interval" : activePanel === "indicators" ? "Indicators" : "Chart settings"}</strong>
+            <button type="button" aria-label="Close controls" onClick={() => setActivePanel(null)}>×</button>
+          </div>
+          {activePanel === "symbol" && (
+            <label className="chart-market-picker"><span>Market</span>
+              <select value={activeInstrument} onChange={(event) => { setSelectedInstrument(event.target.value); setActivePanel(null); }}>
+                {favoriteInstruments.length === 0 && <option value="">No markets available</option>}
+                {favoriteInstruments.map((item) => <option key={item.symbol} value={item.symbol}>{item.symbol} · {item.displayName}</option>)}
+              </select>
+            </label>
+          )}
+          {activePanel === "timeframe" && (
+            <div className="chart-interval-grid" role="group" aria-label="Select timeframe">
+              {timeframes.map((item) => <button key={item} type="button" className={timeframe === item ? "selected" : ""} aria-pressed={timeframe === item} onClick={() => { setSelectedTimeframe(item); setActivePanel(null); }}>{item}</button>)}
+            </div>
+          )}
+          {activePanel === "indicators" && (
+            <div className="chart-indicator-options">
+              <label><input type="checkbox" checked={showSma} onChange={(event) => updatePreferences({ showSma: event.target.checked })} /><span><strong>Moving Average</strong><small>Simple moving average (SMA)</small></span></label>
+              <label><input type="checkbox" checked={showEma} onChange={(event) => updatePreferences({ showEma: event.target.checked })} /><span><strong>Exponential Moving Average</strong><small>EMA overlay</small></span></label>
+              <label><input type="checkbox" checked={showVolume} onChange={(event) => updatePreferences({ showVolume: event.target.checked })} /><span><strong>Volume</strong><small>Volume histogram</small></span></label>
+            </div>
+          )}
+          {activePanel === "chart" && (
+            <div className="chart-settings-options"><div><strong>Chart appearance</strong><small>Background and candle colors are managed in Settings.</small></div><button type="button" onClick={() => { setReloadToken((token) => token + 1); setActivePanel(null); }}>Reload chart</button></div>
+          )}
+        </section>
+      )}
+      <div className="chart-data-footer"><span>{instrument ? `TradingView chart · ${instrument.symbol} · ${instrument.displayName}` : "TradingView chart"}</span></div>
     </section>
   );
 }
