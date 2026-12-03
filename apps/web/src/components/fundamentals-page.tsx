@@ -225,6 +225,14 @@ export function FundamentalsPage() {
                 {article.related ? (
                   <span className="news-article-related">Pairs: {article.related}</span>
                 ) : null}
+                <a
+                  className="news-article-link"
+                  href={article.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Read full story ↗
+                </a>
               </span>
             </article>
           );
