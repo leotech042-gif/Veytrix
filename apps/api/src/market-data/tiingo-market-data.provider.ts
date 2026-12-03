@@ -16,7 +16,7 @@ type SymbolDef = {
   ticker: string;
   display: string;
   name: string;
-  category: "forex" | "metals";
+  category: "forex" | "metals" | "crypto";
   precision: number;
 };
 
@@ -203,6 +203,43 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       category: "metals",
       precision: 3,
     },
+
+    // Crypto spot pairs (Tiingo consolidated crypto prices)
+    {
+      ticker: "btcusd",
+      display: "BTCUSD",
+      name: "Bitcoin / US Dollar",
+      category: "crypto",
+      precision: 2,
+    },
+    {
+      ticker: "ethusd",
+      display: "ETHUSD",
+      name: "Ethereum / US Dollar",
+      category: "crypto",
+      precision: 2,
+    },
+    {
+      ticker: "solusd",
+      display: "SOLUSD",
+      name: "Solana / US Dollar",
+      category: "crypto",
+      precision: 3,
+    },
+    {
+      ticker: "xrpusd",
+      display: "XRPUSD",
+      name: "XRP / US Dollar",
+      category: "crypto",
+      precision: 4,
+    },
+    {
+      ticker: "ltcusd",
+      display: "LTCUSD",
+      name: "Litecoin / US Dollar",
+      category: "crypto",
+      precision: 2,
+    },
   ];
 
   getStatus(): MarketDataStatus {
@@ -244,96 +281,104 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       return this.cachedQuotes;
     }
 
-    const tickers = this.symbols.map((s) => s.ticker).join(",");
-    const url = `${this.baseUrl}/tiingo/fx/top?tickers=${tickers}&token=${this.apiKey}`;
+    const quotes: MarketQuote[] = [];
+    const fxSymbols = this.symbols.filter((symbol) => symbol.category !== "crypto");
+    const cryptoSymbols = this.symbols.filter((symbol) => symbol.category === "crypto");
 
-    try {
-      const res = await fetch(url);
-      if (!res.ok) {
-        if (res.status === 429 && this.cachedQuotes.length > 0) {
-          this.logger.warn(
-            "Tiingo HTTP 429 - serving cached quotes as delayed.",
-          );
-          return this.cachedQuotes.map((q) => ({ ...q, delayed: true }));
+    if (fxSymbols.length > 0) {
+      const params = new URLSearchParams({
+        tickers: fxSymbols.map((symbol) => symbol.ticker).join(","),
+        token: this.apiKey,
+      });
+      try {
+        const response = await fetch(`${this.baseUrl}/tiingo/fx/top?${params.toString()}`);
+        if (!response.ok) {
+          this.logger.warn(`Tiingo FX quotes HTTP ${response.status}`);
+        } else {
+          const payload: unknown = await response.json();
+          if (Array.isArray(payload)) {
+            for (const value of payload) {
+              if (typeof value !== "object" || value === null) continue;
+              const item = value as Record<string, unknown>;
+              const ticker = typeof item.ticker === "string" ? item.ticker.toLowerCase() : "";
+              const symbolInfo = fxSymbols.find((symbol) => symbol.ticker === ticker);
+              if (!symbolInfo) continue;
+
+              const mid = Number(item.midPrice ?? item.lastPrice);
+              if (!Number.isFinite(mid) || mid <= 0) continue;
+              const bidValue = item.bidPrice == null ? undefined : Number(item.bidPrice);
+              const askValue = item.askPrice == null ? undefined : Number(item.askPrice);
+              const bid = bidValue !== undefined && Number.isFinite(bidValue) && bidValue > 0 ? bidValue : undefined;
+              const ask = askValue !== undefined && Number.isFinite(askValue) && askValue > 0 ? askValue : undefined;
+              if (bid !== undefined && ask !== undefined && bid > ask) continue;
+
+              quotes.push({
+                instrument: symbolInfo.display,
+                asOf: typeof item.quoteTimestamp === "string" ? item.quoteTimestamp : new Date().toISOString(),
+                last: +mid.toFixed(symbolInfo.precision),
+                ...(bid !== undefined ? { bid: +bid.toFixed(symbolInfo.precision) } : {}),
+                ...(ask !== undefined ? { ask: +ask.toFixed(symbolInfo.precision) } : {}),
+                ...(bid !== undefined && ask !== undefined ? { spread: +(ask - bid).toFixed(symbolInfo.precision) } : {}),
+                delayed: false,
+              });
+            }
+          }
         }
-        return this.useCachedQuotesOrThrow(
-          `Tiingo quotes are currently unavailable (HTTP ${res.status}).`,
-          res.status,
-        );
+      } catch (error) {
+        this.logger.warn("Tiingo FX quote request failed.", error instanceof Error ? error.message : error);
       }
-
-      const data = await res.json();
-      if (!Array.isArray(data)) {
-        return this.useCachedQuotesOrThrow(
-          "Tiingo returned an invalid quote response.",
-        );
-      }
-
-      const quotes: MarketQuote[] = [];
-
-      for (const item of data) {
-        const symbolInfo = this.symbols.find(
-          (s) => s.ticker === item.ticker?.toLowerCase(),
-        );
-        if (!symbolInfo) continue;
-
-        const mid = Number(item.midPrice ?? item.lastPrice);
-        if (!Number.isFinite(mid) || mid <= 0) continue;
-
-        const bidValue =
-          item.bidPrice === undefined || item.bidPrice === null
-            ? undefined
-            : Number(item.bidPrice);
-        const askValue =
-          item.askPrice === undefined || item.askPrice === null
-            ? undefined
-            : Number(item.askPrice);
-        const bid =
-          bidValue !== undefined && Number.isFinite(bidValue) && bidValue > 0
-            ? bidValue
-            : undefined;
-        const ask =
-          askValue !== undefined && Number.isFinite(askValue) && askValue > 0
-            ? askValue
-            : undefined;
-        if (bid !== undefined && ask !== undefined && bid > ask) continue;
-
-        quotes.push({
-          instrument: symbolInfo.display,
-          asOf: item.quoteTimestamp || new Date().toISOString(),
-          last: +Number(mid).toFixed(symbolInfo.precision),
-          ...(bid !== undefined && {
-            bid: +bid.toFixed(symbolInfo.precision),
-          }),
-          ...(ask !== undefined && {
-            ask: +ask.toFixed(symbolInfo.precision),
-          }),
-          ...(bid !== undefined &&
-            ask !== undefined && {
-              spread: +(ask - bid).toFixed(symbolInfo.precision),
-            }),
-          change: undefined,
-          changePercent: undefined,
-          delayed: false,
-        });
-      }
-
-      if (quotes.length === 0) {
-        return this.useCachedQuotesOrThrow(
-          "Tiingo did not return any current quotes.",
-        );
-      }
-
-      this.cachedQuotes = quotes;
-      this.quotesFetchedAt = Date.now();
-      return quotes;
-    } catch (err) {
-      if (err instanceof ServiceUnavailableException) throw err;
-      this.logger.warn("Tiingo quotes request could not be completed.");
-      return this.useCachedQuotesOrThrow(
-        "Tiingo quotes are currently unavailable. Try again later.",
-      );
     }
+
+    if (cryptoSymbols.length > 0) {
+      const params = new URLSearchParams({
+        tickers: cryptoSymbols.map((symbol) => symbol.ticker).join(","),
+        token: this.apiKey,
+      });
+      try {
+        // The supported crypto prices endpoint is used for last prices.
+        // Tiingo explicitly deprecates its crypto top-of-book endpoint.
+        const response = await fetch(`${this.baseUrl}/tiingo/crypto/prices?${params.toString()}`);
+        if (!response.ok) {
+          this.logger.warn(`Tiingo crypto prices HTTP ${response.status}`);
+        } else {
+          const payload: unknown = await response.json();
+          if (Array.isArray(payload)) {
+            for (const value of payload) {
+              if (typeof value !== "object" || value === null) continue;
+              const item = value as Record<string, unknown>;
+              const ticker = typeof item.ticker === "string" ? item.ticker.toLowerCase() : "";
+              const symbolInfo = cryptoSymbols.find((symbol) => symbol.ticker === ticker);
+              if (!symbolInfo) continue;
+
+              const priceData = item.priceData;
+              const rows = Array.isArray(priceData) ? priceData : priceData && typeof priceData === "object" ? [priceData] : [];
+              const latest = rows
+                .filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null)
+                .sort((a, b) => Date.parse(String(b.date ?? "")) - Date.parse(String(a.date ?? ""))[0];
+              const close = Number(latest?.close);
+              if (!Number.isFinite(close) || close <= 0) continue;
+
+              quotes.push({
+                instrument: symbolInfo.display,
+                asOf: typeof latest?.date === "string" ? latest.date : new Date().toISOString(),
+                last: +close.toFixed(symbolInfo.precision),
+                delayed: false,
+              });
+            }
+          }
+        }
+      } catch (error) {
+        this.logger.warn("Tiingo crypto price request failed.", error instanceof Error ? error.message : error);
+      }
+    }
+
+    if (quotes.length === 0) {
+      return this.useCachedQuotesOrThrow("Tiingo did not return any current FX or crypto prices.");
+    }
+
+    this.cachedQuotes = quotes;
+    this.quotesFetchedAt = Date.now();
+    return quotes;
   }
 
   private useCachedQuotesOrThrow(
@@ -379,10 +424,18 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     const { resampleFreq, startDate } = this.historyParams(timeframe);
     const endDate = new Date().toISOString().slice(0, 10);
 
-    const url =
-      `${this.baseUrl}/tiingo/fx/${symbolInfo.ticker}/prices` +
-      `?startDate=${startDate}&endDate=${endDate}` +
-      `&resampleFreq=${resampleFreq}&token=${this.apiKey}`;
+    const historyPath =
+      symbolInfo.category === "crypto"
+        ? `${this.baseUrl}/tiingo/crypto/prices`
+        : `${this.baseUrl}/tiingo/fx/${symbolInfo.ticker}/prices`;
+    const historyParams = new URLSearchParams({
+      startDate,
+      endDate,
+      resampleFreq,
+      token: this.apiKey,
+      ...(symbolInfo.category === "crypto" ? { tickers: symbolInfo.ticker } : {}),
+    });
+    const url = `${historyPath}?${historyParams.toString()}`;
 
     try {
       const res = await fetch(url);
@@ -396,9 +449,17 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       const data: unknown = await res.json();
       if (!Array.isArray(data)) return cached?.candles ?? [];
 
+      const rows: unknown[] =
+        symbolInfo.category === "crypto"
+          ? data.flatMap((item) => {
+              if (typeof item !== "object" || item === null) return [];
+              const priceData = (item as Record<string, unknown>).priceData;
+              return Array.isArray(priceData) ? priceData : priceData && typeof priceData === "object" ? [priceData] : [];
+            })
+          : data;
       const candles: MarketCandle[] = [];
 
-      for (const row of data) {
+      for (const row of rows) {
         if (typeof row !== "object" || row === null) continue;
         const r = row as Record<string, unknown>;
 
