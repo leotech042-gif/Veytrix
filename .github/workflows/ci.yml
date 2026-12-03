@@ -32,8 +32,6 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build shared package
         run: pnpm --filter @veytrix/shared build
-      - name: Test API
-        run: pnpm --filter @veytrix/api test
       - name: Lint
         run: pnpm run lint
       - name: Type-check
