@@ -1,6 +1,6 @@
 # Veytrix
 
-Veytrix is a forex dashboard foundation built as a TypeScript monorepo. The market-data API is intentionally unconfigured: the interface displays no prices until a licensed provider is selected, configured, and connected.
+Veytrix is a TypeScript monorepo for a trading workspace. Provider credentials remain on the API server; the interface must not invent prices or signals when a provider is unavailable.
 
 ## Requirements
 
@@ -9,26 +9,33 @@ Veytrix is a forex dashboard foundation built as a TypeScript monorepo. The mark
 
 ## Getting started
 
-1. Copy `.env.example` to `apps/web/.env.local` and `apps/api/.env`. Adjust `NEXT_PUBLIC_API_URL` and `WEB_ORIGIN` if your local ports differ. Set social URLs only to official profiles; unconfigured links are hidden.
-2. Install dependencies with `corepack pnpm install`.
-3. Start both apps with `corepack pnpm dev`.
+1. Create `apps/api/.env` and set `TIINGO_API_KEY=your_token`.
+2. Optionally set `FUNDAMENTALS_PROVIDER=finnhub` and `FINNHUB_API_KEY=your_token` if you want Finnhub's economic calendar instead of the default Forex Factory calendar.
+3. Set `NEXT_PUBLIC_API_URL=http://localhost:4000/api` in `apps/web/.env.local` when using the local API.
+4. Install dependencies with `corepack pnpm install`.
+5. Start both apps with `corepack pnpm dev`.
 
-The dashboard runs at `http://localhost:3000`; the API runs at `http://localhost:4000/api`.
+The web app runs at `http://localhost:3000`; the API runs at `http://localhost:4000/api`.
 
-## Current integration status
+## Data and chart integrations
 
-- `GET /api/health` reports API availability.
-- `apps/api/src/app.module.ts` currently binds the Tiingo market-data adapter. It reports `unconfigured` unless `TIINGO_API_KEY` is set in the API environment.
-- `GET /api/market-data/instruments`, `/quotes`, and `/history?instrument=...&timeframe=...` use the configured adapter. Provider credentials remain server-side.
-- `apps/api/src/market-data/market-data-provider.ts` defines the provider adapter contract. Finnhub and mock adapter implementations also exist, but are not the adapter currently bound in `AppModule`.
-- The Charts page embeds TradingView's Advanced Chart widget and uses TradingView's own market data, independent of the configured API quote feed. Supported instruments are mapped to TradingView symbols where possible; confirm that the widget's data and terms meet your intended use.
-- If another provider is considered, confirm that its account/license permits the intended display and distribution. Never send provider keys in chat or commit them; use server-only configuration.
-- The Markets page is independent of broker login and is the quotes/watchlist surface. It only displays instruments and quote fields returned by a configured provider; the responsive mobile view uses quote cards.
-- The Charts page uses TradingView's hosted chart, including its built-in drawing tools, while the dashboard and Markets page continue to use the configured provider's quote data. Chart theme follows the app's resolved light/dark theme.
-- Appearance, chart preferences, and favourites are stored in browser local storage. They are not synced to a user account. Broker credentials are never stored there.
-- The dashboard is the only route that renders the site footer. Mobile navigation uses a bottom bar with a separate “More” menu.
-- X is configured from the supplied handle. Other social links remain hidden until official URLs are supplied.
-- Signals are unavailable unless a real analysis provider is configured. No demo signals are returned by the current API binding.
-- There is no database, authentication/session system, email-verification or password-reset delivery, broker connection, or order execution. Authentication requires a selected identity strategy, persistent database/session storage, and a transactional email service (or a hosted identity provider). Broker features require a separately selected broker and its public API documentation.
+- The API binds the Tiingo market-data adapter. It serves the supported FX and metals symbols plus selected crypto spot pairs from Tiingo's FX and crypto price endpoints.
+- Market quotes and historical candles are provided by the backend through `/api/market-data`. No mock quote provider is selected by default.
+- Financial headlines are fetched by the backend from Tiingo News through `/api/fundamentals/news`. The API maps Tiingo article fields into the existing Headlines screen and links to the original publisher.
+- The economic calendar remains a separate feed. Forex Factory is the default calendar provider; set `FUNDAMENTALS_PROVIDER=finnhub` with `FINNHUB_API_KEY` to opt into Finnhub. Tiingo News does not replace an economic-calendar feed.
+- Tiingo company fundamentals are a separate add-on product and are not represented as a forex or macroeconomic calendar. Add access only after confirming the required account entitlement and licence.
+- The Charts page embeds TradingView's hosted Advanced Chart widget. Its chart data is supplied by TradingView independently of the Tiingo quotes shown in Markets; the hosted widget is not a custom Tiingo datafeed.
+- TradingView symbols are mapped from the selected Veytrix instrument where supported. Confirm TradingView's widget terms and symbol availability for your intended use.
 
-Provider credentials must remain server-side. Do not commit credentials or present sample values as live market data.
+## Licensing and security
+
+- Never commit provider credentials or send them in chat. Keep `TIINGO_API_KEY` and `FINNHUB_API_KEY` in `apps/api/.env`; never expose them through `NEXT_PUBLIC_*` variables.
+- Tiingo's standard individual plans are marked internal-use-only. Before displaying or redistributing Tiingo news, quotes, or fundamentals to Veytrix customers, obtain the appropriate commercial/display redistribution licence from Tiingo.
+- Do not treat an API response as a guarantee of exchange execution prices or broker tradability.
+
+## Current product boundaries
+
+- The dashboard is a market-analysis workspace, not a broker or order-execution connection.
+- The hosted TradingView chart and Tiingo market feed are separate services.
+- Signals depend on the real market data available to the API. Missing upstream data must remain visibly unavailable rather than being replaced with sample prices.
+- Authentication, persistent user accounts, broker connectivity, and order execution require separate production integrations.
