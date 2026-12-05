@@ -376,6 +376,9 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
           }
         }
       } catch (error) {
+        this.lastConnectionIssue = "Tiingo FX feed could not be reached from the API server.";
+        this.statusCache = null;
+        endpointFailures += 1;
         this.logger.warn("Tiingo FX quote request failed.", error instanceof Error ? error.message : error);
       }
     }
@@ -426,6 +429,9 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
           }
         }
       } catch (error) {
+        this.lastConnectionIssue = "Tiingo Crypto feed could not be reached from the API server.";
+        this.statusCache = null;
+        endpointFailures += 1;
         this.logger.warn("Tiingo crypto price request failed.", error instanceof Error ? error.message : error);
       }
     }
