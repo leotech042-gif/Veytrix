@@ -207,42 +207,7 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       precision: 3,
     },
 
-    // Crypto spot pairs (Tiingo consolidated crypto prices)
-    {
-      ticker: "btcusd",
-      display: "BTCUSD",
-      name: "Bitcoin / US Dollar",
-      category: "crypto",
-      precision: 2,
-    },
-    {
-      ticker: "ethusd",
-      display: "ETHUSD",
-      name: "Ethereum / US Dollar",
-      category: "crypto",
-      precision: 2,
-    },
-    {
-      ticker: "solusd",
-      display: "SOLUSD",
-      name: "Solana / US Dollar",
-      category: "crypto",
-      precision: 3,
-    },
-    {
-      ticker: "xrpusd",
-      display: "XRPUSD",
-      name: "XRP / US Dollar",
-      category: "crypto",
-      precision: 4,
-    },
-    {
-      ticker: "ltcusd",
-      display: "LTCUSD",
-      name: "Litecoin / US Dollar",
-      category: "crypto",
-      precision: 2,
-    },
+
   ];
 
   async getStatus(): Promise<MarketDataStatus> {
@@ -326,8 +291,7 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
 
     const quotes: MarketQuote[] = [];
     let endpointFailures = 0;
-    const fxSymbols = this.symbols.filter((symbol) => symbol.category !== "crypto");
-    const cryptoSymbols = this.symbols.filter((symbol) => symbol.category === "crypto");
+    const fxSymbols = this.symbols;
 
     if (fxSymbols.length > 0) {
       const params = new URLSearchParams({
@@ -383,58 +347,6 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       }
     }
 
-    if (cryptoSymbols.length > 0) {
-      const params = new URLSearchParams({
-        tickers: cryptoSymbols.map((symbol) => symbol.ticker).join(","),
-        token: this.apiKey,
-      });
-      try {
-        // The supported crypto prices endpoint is used for last prices.
-        // Tiingo explicitly deprecates its crypto top-of-book endpoint.
-        const response = await fetch(`${this.baseUrl}/tiingo/crypto/prices?${params.toString()}`);
-        if (!response.ok) {
-          this.lastConnectionIssue = response.status === 401
-            ? "Tiingo Crypto rejected the API key (HTTP 401)."
-            : response.status === 403
-              ? "Tiingo Crypto access is forbidden (HTTP 403). Confirm Crypto API access is enabled on the Tiingo account."
-              : `Tiingo Crypto prices failed (HTTP ${response.status}).`;
-          endpointFailures += 1;
-          this.statusCache = null;
-          this.logger.warn(`Tiingo crypto prices HTTP ${response.status}`);
-        } else {
-          const payload: unknown = await response.json();
-          if (Array.isArray(payload)) {
-            for (const value of payload) {
-              if (typeof value !== "object" || value === null) continue;
-              const item = value as Record<string, unknown>;
-              const ticker = typeof item.ticker === "string" ? item.ticker.toLowerCase() : "";
-              const symbolInfo = cryptoSymbols.find((symbol) => symbol.ticker === ticker);
-              if (!symbolInfo) continue;
-
-              const priceData = item.priceData;
-              const rows = Array.isArray(priceData) ? priceData : priceData && typeof priceData === "object" ? [priceData] : [];
-              const latest = rows
-                .filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null)
-                .sort((a, b) => Date.parse(String(b.date ?? "")) - Date.parse(String(a.date ?? "")))[0];
-              const close = Number(latest?.close);
-              if (!Number.isFinite(close) || close <= 0) continue;
-
-              quotes.push({
-                instrument: symbolInfo.display,
-                asOf: typeof latest?.date === "string" ? latest.date : new Date().toISOString(),
-                last: +close.toFixed(symbolInfo.precision),
-                delayed: false,
-              });
-            }
-          }
-        }
-      } catch (error) {
-        this.lastConnectionIssue = "Tiingo Crypto feed could not be reached from the API server.";
-        this.statusCache = null;
-        endpointFailures += 1;
-        this.logger.warn("Tiingo crypto price request failed.", error instanceof Error ? error.message : error);
-      }
-    }
 
     // Keep previously valid instruments visible when one Tiingo product endpoint
     // is temporarily unavailable, but mark those carried-forward values delayed.
@@ -498,16 +410,12 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     const { resampleFreq, startDate } = this.historyParams(timeframe);
     const endDate = new Date().toISOString().slice(0, 10);
 
-    const historyPath =
-      symbolInfo.category === "crypto"
-        ? `${this.baseUrl}/tiingo/crypto/prices`
-        : `${this.baseUrl}/tiingo/fx/${symbolInfo.ticker}/prices`;
+    const historyPath = `${this.baseUrl}/tiingo/fx/${symbolInfo.ticker}/prices`;
     const historyParams = new URLSearchParams({
       startDate,
       endDate,
       resampleFreq,
       token: this.apiKey,
-      ...(symbolInfo.category === "crypto" ? { tickers: symbolInfo.ticker } : {}),
     });
     const url = `${historyPath}?${historyParams.toString()}`;
 
@@ -529,14 +437,7 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       const data: unknown = await res.json();
       if (!Array.isArray(data)) return cached?.candles ?? [];
 
-      const rows: unknown[] =
-        symbolInfo.category === "crypto"
-          ? data.flatMap((item) => {
-              if (typeof item !== "object" || item === null) return [];
-              const priceData = (item as Record<string, unknown>).priceData;
-              return Array.isArray(priceData) ? priceData : priceData && typeof priceData === "object" ? [priceData] : [];
-            })
-          : data;
+      const rows: unknown[] = data;
       const candles: MarketCandle[] = [];
 
       for (const row of rows) {
