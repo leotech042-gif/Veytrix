@@ -514,10 +514,10 @@ export function MarketWatch({
 
       if (!active) return;
       setDailyHistory((current) => {
+        const successful = entries.filter(([, values]) => values.length > 0);
+        if (successful.length === 0) return current;
         const next = { ...current };
-        for (const [symbol, values] of entries) {
-          if (values.length > 0) next[symbol] = values;
-        }
+        for (const [symbol, values] of successful) next[symbol] = values;
         return next;
       });
     })();
@@ -567,8 +567,10 @@ export function MarketWatch({
       }
       if (!active) return;
       setHourlyHistory((current) => {
+        const successful = entries.filter(([, values]) => values.length > 0);
+        if (successful.length === 0) return current;
         const next = { ...current };
-        for (const [symbol, values] of entries) next[symbol] = values;
+        for (const [symbol, values] of successful) next[symbol] = values;
         return next;
       });
     })();
