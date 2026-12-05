@@ -28,6 +28,9 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
   private readonly quoteCacheDurationMs = 5 * 60_000;
   private cachedQuotes: MarketQuote[] = [];
   private quotesFetchedAt = 0;
+  private lastConnectionIssue: string | null = null;
+  private statusCheckedAt = 0;
+  private statusCache: import("@veytrix/shared").MarketDataStatus | null = null;
 
   /** Simple in-memory history cache to protect free-tier limits */
   private readonly historyCache = new Map<
@@ -242,22 +245,57 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     },
   ];
 
-  getStatus(): MarketDataStatus {
+  async getStatus(): Promise<MarketDataStatus> {
     if (!this.apiKey) {
       return {
         state: "unconfigured",
         provider: null,
-        message: "TIINGO_API_KEY is missing in .env",
+        message: "TIINGO_API_KEY is missing from apps/api/.env. Restart the API after adding it.",
       };
     }
 
-    return {
-      state: "connected",
-      provider: "Tiingo",
-      message: "Live market data from Tiingo",
-      updatedAt: new Date().toISOString(),
-      delayed: false,
-    };
+    if (this.statusCache && Date.now() - this.statusCheckedAt < 30_000) {
+      return this.statusCache;
+    }
+
+    try {
+      const response = await fetch("https://api.tiingo.com/api/test", {
+        headers: { Authorization: `Token ${this.apiKey}` },
+        signal: AbortSignal.timeout(8_000),
+      });
+
+      if (!response.ok) {
+        const message =
+          response.status === 401
+            ? "Tiingo rejected the API key (HTTP 401). Check that the replacement key is correct."
+            : response.status === 403
+              ? "Tiingo authenticated the request but denied access (HTTP 403). Check your plan and FX/Crypto product permissions."
+              : `Tiingo API verification failed (HTTP ${response.status}).`;
+        this.lastConnectionIssue = message;
+        this.statusCache = { state: "disconnected", provider: "Tiingo", message };
+        this.statusCheckedAt = Date.now();
+        return this.statusCache;
+      }
+
+      this.lastConnectionIssue = null;
+      this.statusCache = {
+        state: "connected",
+        provider: "Tiingo",
+        message: "Tiingo API key verified. Market-feed access is checked separately when quotes are requested.",
+        updatedAt: new Date().toISOString(),
+        delayed: false,
+      };
+      this.statusCheckedAt = Date.now();
+      return this.statusCache;
+    } catch (error) {
+      const message = error instanceof Error && error.name === "TimeoutError"
+        ? "Tiingo API verification timed out. Check your internet connection and try again."
+        : "Could not reach Tiingo to verify the API key. Check the API server's internet connection.";
+      this.lastConnectionIssue = message;
+      this.statusCache = { state: "disconnected", provider: "Tiingo", message };
+      this.statusCheckedAt = Date.now();
+      return this.statusCache;
+    }
   }
 
   async getInstruments(): Promise<readonly MarketInstrument[]> {
@@ -293,6 +331,12 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       try {
         const response = await fetch(`${this.baseUrl}/tiingo/fx/top?${params.toString()}`);
         if (!response.ok) {
+          this.lastConnectionIssue = response.status === 401
+            ? "Tiingo FX rejected the API key (HTTP 401)."
+            : response.status === 403
+              ? "Tiingo FX access is forbidden (HTTP 403). Confirm FX API access is enabled on the Tiingo account."
+              : `Tiingo FX quotes failed (HTTP ${response.status}).`;
+          this.statusCache = null;
           this.logger.warn(`Tiingo FX quotes HTTP ${response.status}`);
         } else {
           const payload: unknown = await response.json();
@@ -339,6 +383,12 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
         // Tiingo explicitly deprecates its crypto top-of-book endpoint.
         const response = await fetch(`${this.baseUrl}/tiingo/crypto/prices?${params.toString()}`);
         if (!response.ok) {
+          this.lastConnectionIssue = response.status === 401
+            ? "Tiingo Crypto rejected the API key (HTTP 401)."
+            : response.status === 403
+              ? "Tiingo Crypto access is forbidden (HTTP 403). Confirm Crypto API access is enabled on the Tiingo account."
+              : `Tiingo Crypto prices failed (HTTP ${response.status}).`;
+          this.statusCache = null;
           this.logger.warn(`Tiingo crypto prices HTTP ${response.status}`);
         } else {
           const payload: unknown = await response.json();
