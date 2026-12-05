@@ -277,14 +277,19 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
         return this.statusCache;
       }
 
-      this.lastConnectionIssue = null;
-      this.statusCache = {
-        state: "connected",
-        provider: "Tiingo",
-        message: "Tiingo API key verified. Market-feed access is checked separately when quotes are requested.",
-        updatedAt: new Date().toISOString(),
-        delayed: false,
-      };
+      this.statusCache = this.lastConnectionIssue
+        ? {
+            state: "disconnected",
+            provider: "Tiingo",
+            message: this.lastConnectionIssue,
+          }
+        : {
+            state: "connected",
+            provider: "Tiingo",
+            message: "Tiingo API key verified. Market-feed access is checked separately when quotes are requested.",
+            updatedAt: new Date().toISOString(),
+            delayed: false,
+          };
       this.statusCheckedAt = Date.now();
       return this.statusCache;
     } catch (error) {
