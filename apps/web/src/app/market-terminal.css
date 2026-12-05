@@ -968,3 +968,173 @@
   .vx-shell .watchlist-volume small { font-size: 5px; }
   .vx-shell .watchlist-star { width: 24px; min-width: 24px; }
 }
+
+
+/* Market Watch: layout follows the actual DOM (main link + favorite button).
+   Container queries adapt to the room width, not just the whole browser width. */
+.vx-shell .watchlist-screen {
+  container-type: inline-size;
+  container-name: market-watch;
+  min-width: 0;
+  max-width: 100%;
+}
+.vx-shell .watchlist-list,
+.vx-shell .watchlist-row {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.vx-shell .watchlist-row {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 34px !important;
+  align-items: center;
+  column-gap: 8px;
+  padding: 8px 10px;
+  overflow: hidden;
+}
+.vx-shell .watchlist-row > .watchlist-main {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid !important;
+  grid-template-columns: 42px minmax(64px, 1fr) 48px 62px minmax(78px, 92px) !important;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.vx-shell .watchlist-main > *,
+.vx-shell .watchlist-meta,
+.vx-shell .watchlist-price,
+.vx-shell .watchlist-volume {
+  min-width: 0;
+  max-width: 100%;
+}
+.vx-shell .watch-pair-mark {
+  width: 42px;
+  min-width: 0;
+  flex: 0 0 42px;
+}
+.vx-shell .watchlist-meta strong,
+.vx-shell .watchlist-meta > span,
+.vx-shell .watchlist-price > strong,
+.vx-shell .watchlist-volume strong {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vx-shell .watchlist-spark,
+.vx-shell .watchlist-spark.empty {
+  display: block;
+  width: 48px;
+  max-width: 100%;
+  height: 24px;
+}
+.vx-shell .watchlist-volume {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.vx-shell .watchlist-volume strong {
+  color: var(--text);
+  font-size: 9px;
+  font-weight: 750;
+}
+.vx-shell .watchlist-volume small {
+  color: var(--muted);
+  font-size: 6px;
+  letter-spacing: .04em;
+}
+.vx-shell .watchlist-price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.vx-shell .watchlist-price > strong { font-size: 11px; }
+.vx-shell .watchlist-price .chg { font-size: 9px; }
+.vx-shell .watchlist-feed-tag { font-size: 7px; }
+.vx-shell .watchlist-row > .watchlist-star {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  position: relative;
+  z-index: 2;
+  justify-self: center;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  min-width: 30px;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  white-space: nowrap;
+}
+
+/* A narrow room or phone gets a clean three-column row: pair, name, price.
+   The favorite control remains in its own fixed track at the far right. */
+@container market-watch (max-width: 560px) {
+  .vx-shell .watchlist-row {
+    grid-template-columns: minmax(0, 1fr) 30px !important;
+    column-gap: 5px;
+    padding-inline: 8px;
+  }
+  .vx-shell .watchlist-row > .watchlist-main {
+    grid-template-columns: 36px minmax(0, 1fr) minmax(76px, auto) !important;
+    gap: 6px;
+  }
+  .vx-shell .watchlist-spark,
+  .vx-shell .watchlist-spark.empty,
+  .vx-shell .watchlist-volume {
+    display: none !important;
+  }
+  .vx-shell .watch-pair-mark {
+    width: 36px;
+    flex-basis: 36px;
+  }
+  .vx-shell .watch-asset {
+    width: 24px;
+    height: 24px;
+    flex-basis: 24px;
+  }
+  .vx-shell .watchlist-meta strong { font-size: 11px; }
+  .vx-shell .watchlist-meta > span { font-size: 9px; }
+  .vx-shell .watchlist-price > strong { font-size: 10px; }
+  .vx-shell .watchlist-row > .watchlist-star {
+    width: 28px;
+    min-width: 28px;
+  }
+}
+@container market-watch (max-width: 340px) {
+  .vx-shell .watchlist-row {
+    grid-template-columns: minmax(0, 1fr) 26px !important;
+    column-gap: 3px;
+    padding-inline: 6px;
+  }
+  .vx-shell .watchlist-row > .watchlist-main {
+    grid-template-columns: 30px minmax(0, 1fr) minmax(68px, auto) !important;
+    gap: 4px;
+  }
+  .vx-shell .watch-pair-mark { width: 30px; flex-basis: 30px; }
+  .vx-shell .watch-asset {
+    width: 22px;
+    height: 22px;
+    flex-basis: 22px;
+  }
+  .vx-shell .watchlist-price > strong { font-size: 9px; }
+  .vx-shell .watchlist-row > .watchlist-star {
+    width: 24px;
+    min-width: 24px;
+  }
+}
