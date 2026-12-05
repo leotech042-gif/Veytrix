@@ -379,6 +379,12 @@ export function MarketWatch({
   const [hourlyHistory, setHourlyHistory] = useState<
     Record<string, Pick<MarketCandle, "time" | "close" | "volume">[]>
   >({});
+  const [historyRetryTick, setHistoryRetryTick] = useState(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setHistoryRetryTick((current) => current + 1), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const quoteBySymbol = useMemo(
     () =>
@@ -463,7 +469,7 @@ export function MarketWatch({
     let active = true;
     const missing = filtered
       .slice(0, 40)
-      .filter((instrument) => !dailyHistory[instrument.symbol.toUpperCase()]);
+      .filter((instrument) => !dailyHistory[instrument.symbol.toUpperCase()]?.length);
     if (missing.length === 0) return;
 
     void (async () => {
@@ -509,7 +515,9 @@ export function MarketWatch({
       if (!active) return;
       setDailyHistory((current) => {
         const next = { ...current };
-        for (const [symbol, values] of entries) next[symbol] = values;
+        for (const [symbol, values] of entries) {
+          if (values.length > 0) next[symbol] = values;
+        }
         return next;
       });
     })();
@@ -517,14 +525,14 @@ export function MarketWatch({
     return () => {
       active = false;
     };
-  }, [dailyHistory, feed.status?.state, filtered]);
+  }, [dailyHistory, feed.status?.state, filtered, historyRetryTick]);
 
   useEffect(() => {
     if (feed.status?.state !== "connected" || filtered.length === 0) return;
     let active = true;
     const missing = filtered
       .slice(0, 40)
-      .filter((instrument) => !hourlyHistory[instrument.symbol.toUpperCase()]);
+      .filter((instrument) => !hourlyHistory[instrument.symbol.toUpperCase()]?.length);
     if (missing.length === 0) return;
 
     void (async () => {
@@ -567,7 +575,7 @@ export function MarketWatch({
     return () => {
       active = false;
     };
-  }, [filtered, feed.status?.state, hourlyHistory]);
+  }, [filtered, feed.status?.state, hourlyHistory, historyRetryTick]);
 
   const currentRows = filtered.slice(0, 40);
   const watchTitle =
