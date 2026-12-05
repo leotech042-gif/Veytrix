@@ -593,6 +593,8 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     switch (timeframe) {
       case "M1":
         return { resampleFreq: "1min", startDate: daysBack(2) };
+      case "M3":
+        return { resampleFreq: "3min", startDate: daysBack(4) };
       case "M5":
         return { resampleFreq: "5min", startDate: daysBack(5) };
       case "M15":
