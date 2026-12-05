@@ -106,18 +106,39 @@ export function useMarketFeed(): MarketFeed {
       setStatus(currentStatus);
       setError(null);
 
-      if (currentStatus.state !== "connected") {
+      // Instrument discovery is independent of live quote connectivity. Keep
+      // the catalogue available so the chart can still select a symbol while
+      // a provider is temporarily disconnected.
+      const instrumentResult = await Promise.allSettled([getMarketInstruments()]).then(
+        ([result]) => result,
+      );
+
+      if (instrumentResult.status === "fulfilled") {
+        if (!instrumentResult.value.every(isInstrument)) {
+          setInstrumentError("The provider returned an invalid instrument list.");
+          setInstruments([]);
+        } else {
+          setInstruments(instrumentResult.value);
+          setInstrumentError(null);
+        }
+      } else {
         setInstruments([]);
+        setInstrumentError(
+          instrumentResult.reason instanceof Error
+            ? instrumentResult.reason.message
+            : "Instrument discovery failed.",
+        );
+      }
+
+      if (currentStatus.state !== "connected") {
         setQuotes([]);
-        setInstrumentError(null);
-        setQuoteError(null);
+        setQuoteError(currentStatus.message || "Live quotes are unavailable.");
         return;
       }
 
-      const [instrumentResult, quoteResult] = await Promise.allSettled([
-        getMarketInstruments(),
-        getMarketQuotes(),
-      ]);
+      const quoteResult = await Promise.allSettled([getMarketQuotes()]).then(
+        ([result]) => result,
+      );
 
       if (instrumentResult.status === "fulfilled") {
         if (!instrumentResult.value.every(isInstrument)) {
@@ -228,7 +249,7 @@ function getFavoritesSnapshot(): string[] {
     favoritesRaw = raw;
     const value: unknown = raw ? JSON.parse(raw) : defaultFavorites;
     cachedFavorites =
-      Array.isArray(value) && value.every((item) => typeof item === "string")
+      Array.isArray(value) && value.every((item) => typeof item === "string") && value.length > 0
         ? value
         : defaultFavorites;
   } catch (error) {
