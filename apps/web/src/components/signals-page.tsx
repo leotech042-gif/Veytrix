@@ -123,8 +123,13 @@ export function SignalsPage() {
     }
   }, [marketFavorites]);
 
+  // Defer the initial scan until after the effect commits so its state
+  // updates are not performed synchronously from the effect body.
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   async function scanOne(s: string) {
