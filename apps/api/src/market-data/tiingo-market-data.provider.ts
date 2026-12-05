@@ -28,6 +28,9 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
   private readonly quoteCacheDurationMs = 5 * 60_000;
   private cachedQuotes: MarketQuote[] = [];
   private quotesFetchedAt = 0;
+  private lastConnectionIssue: string | null = null;
+  private statusCheckedAt = 0;
+  private statusCache: import("@veytrix/shared").MarketDataStatus | null = null;
 
   /** Simple in-memory history cache to protect free-tier limits */
   private readonly historyCache = new Map<
@@ -242,22 +245,62 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     },
   ];
 
-  getStatus(): MarketDataStatus {
+  async getStatus(): Promise<MarketDataStatus> {
     if (!this.apiKey) {
       return {
         state: "unconfigured",
         provider: null,
-        message: "TIINGO_API_KEY is missing in .env",
+        message: "TIINGO_API_KEY is missing from apps/api/.env. Restart the API after adding it.",
       };
     }
 
-    return {
-      state: "connected",
-      provider: "Tiingo",
-      message: "Live market data from Tiingo",
-      updatedAt: new Date().toISOString(),
-      delayed: false,
-    };
+    if (this.statusCache && Date.now() - this.statusCheckedAt < 30_000) {
+      return this.statusCache;
+    }
+
+    try {
+      const response = await fetch("https://api.tiingo.com/api/test", {
+        headers: { Authorization: `Token ${this.apiKey}` },
+        signal: AbortSignal.timeout(8_000),
+      });
+
+      if (!response.ok) {
+        const message =
+          response.status === 401
+            ? "Tiingo rejected the API key (HTTP 401). Check that the replacement key is correct."
+            : response.status === 403
+              ? "Tiingo authenticated the request but denied access (HTTP 403). Check your plan and FX/Crypto product permissions."
+              : `Tiingo API verification failed (HTTP ${response.status}).`;
+        this.lastConnectionIssue = message;
+        this.statusCache = { state: "disconnected", provider: "Tiingo", message };
+        this.statusCheckedAt = Date.now();
+        return this.statusCache;
+      }
+
+      this.statusCache = this.lastConnectionIssue
+        ? {
+            state: "disconnected",
+            provider: "Tiingo",
+            message: this.lastConnectionIssue,
+          }
+        : {
+            state: "connected",
+            provider: "Tiingo",
+            message: "Tiingo API key verified. Market-feed access is checked separately when quotes are requested.",
+            updatedAt: new Date().toISOString(),
+            delayed: false,
+          };
+      this.statusCheckedAt = Date.now();
+      return this.statusCache;
+    } catch (error) {
+      const message = error instanceof Error && error.name === "TimeoutError"
+        ? "Tiingo API verification timed out. Check your internet connection and try again."
+        : "Could not reach Tiingo to verify the API key. Check the API server's internet connection.";
+      this.lastConnectionIssue = message;
+      this.statusCache = { state: "disconnected", provider: "Tiingo", message };
+      this.statusCheckedAt = Date.now();
+      return this.statusCache;
+    }
   }
 
   async getInstruments(): Promise<readonly MarketInstrument[]> {
@@ -282,6 +325,7 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     }
 
     const quotes: MarketQuote[] = [];
+    let endpointFailures = 0;
     const fxSymbols = this.symbols.filter((symbol) => symbol.category !== "crypto");
     const cryptoSymbols = this.symbols.filter((symbol) => symbol.category === "crypto");
 
@@ -293,6 +337,13 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       try {
         const response = await fetch(`${this.baseUrl}/tiingo/fx/top?${params.toString()}`);
         if (!response.ok) {
+          this.lastConnectionIssue = response.status === 401
+            ? "Tiingo FX rejected the API key (HTTP 401)."
+            : response.status === 403
+              ? "Tiingo FX access is forbidden (HTTP 403). Confirm FX API access is enabled on the Tiingo account."
+              : `Tiingo FX quotes failed (HTTP ${response.status}).`;
+          endpointFailures += 1;
+          this.statusCache = null;
           this.logger.warn(`Tiingo FX quotes HTTP ${response.status}`);
         } else {
           const payload: unknown = await response.json();
@@ -325,6 +376,9 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
           }
         }
       } catch (error) {
+        this.lastConnectionIssue = "Tiingo FX feed could not be reached from the API server.";
+        this.statusCache = null;
+        endpointFailures += 1;
         this.logger.warn("Tiingo FX quote request failed.", error instanceof Error ? error.message : error);
       }
     }
@@ -339,6 +393,13 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
         // Tiingo explicitly deprecates its crypto top-of-book endpoint.
         const response = await fetch(`${this.baseUrl}/tiingo/crypto/prices?${params.toString()}`);
         if (!response.ok) {
+          this.lastConnectionIssue = response.status === 401
+            ? "Tiingo Crypto rejected the API key (HTTP 401)."
+            : response.status === 403
+              ? "Tiingo Crypto access is forbidden (HTTP 403). Confirm Crypto API access is enabled on the Tiingo account."
+              : `Tiingo Crypto prices failed (HTTP ${response.status}).`;
+          endpointFailures += 1;
+          this.statusCache = null;
           this.logger.warn(`Tiingo crypto prices HTTP ${response.status}`);
         } else {
           const payload: unknown = await response.json();
@@ -368,6 +429,9 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
           }
         }
       } catch (error) {
+        this.lastConnectionIssue = "Tiingo Crypto feed could not be reached from the API server.";
+        this.statusCache = null;
+        endpointFailures += 1;
         this.logger.warn("Tiingo crypto price request failed.", error instanceof Error ? error.message : error);
       }
     }
@@ -382,9 +446,10 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     }
 
     if (quotes.length === 0) {
-      return this.useCachedQuotesOrThrow("Tiingo did not return any current FX or crypto prices.");
+      return this.useCachedQuotesOrThrow(this.lastConnectionIssue ?? "Tiingo returned no current FX or crypto prices. Check product access and market hours.");
     }
 
+    if (endpointFailures === 0) this.lastConnectionIssue = null;
     this.cachedQuotes = quotes;
     this.quotesFetchedAt = Date.now();
     return quotes;
@@ -449,6 +514,12 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     try {
       const res = await fetch(url);
       if (!res.ok) {
+        this.lastConnectionIssue = res.status === 401
+          ? "Tiingo rejected the API key while requesting historical prices (HTTP 401)."
+          : res.status === 403
+            ? "Tiingo denied history access for " + symbolInfo.display + " (HTTP 403). Check product permissions."
+            : "Tiingo history request failed (HTTP " + res.status + ").";
+        this.statusCache = null;
         this.logger.warn(
           `Tiingo history ${symbolInfo.ticker} ${timeframe} HTTP ${res.status}`,
         );
@@ -508,6 +579,8 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       this.historyCache.set(cacheKey, { at: Date.now(), candles });
       return candles;
     } catch (err) {
+      this.lastConnectionIssue = "Tiingo could not be reached while requesting historical prices.";
+      this.statusCache = null;
       this.logger.warn(
         `Tiingo history failed for ${symbolInfo.ticker} ${timeframe}`,
         err instanceof Error ? err.message : err,
@@ -530,6 +603,8 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     switch (timeframe) {
       case "M1":
         return { resampleFreq: "1min", startDate: daysBack(2) };
+      case "M3":
+        return { resampleFreq: "3min", startDate: daysBack(4) };
       case "M5":
         return { resampleFreq: "5min", startDate: daysBack(5) };
       case "M15":
