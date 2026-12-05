@@ -784,3 +784,75 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 @media (max-width: 520px) {
   .watchlist-list .watchlist-row { grid-template-columns: minmax(0, 1fr) 28px; }
 }
+
+/* Market watch: reserve a true right-edge star column and keep every data column visible. */
+.watchlist-list .watchlist-row {
+  grid-template-columns: minmax(0, 1fr) 34px;
+  column-gap: 10px;
+}
+.watchlist-list .watchlist-main {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: 70px minmax(0, 1fr) 62px 78px minmax(86px, .55fr);
+  gap: 8px;
+}
+.watchlist-list .watchlist-main .watchlist-spark {
+  display: block;
+  width: 62px;
+  height: 30px;
+  min-width: 0;
+}
+.watchlist-volume {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.watchlist-volume strong {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.watchlist-volume small {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: .35px;
+}
+.watchlist-list .watchlist-star {
+  justify-self: end;
+  align-self: center;
+  width: 30px;
+  margin: 0;
+}
+@media (min-width: 900px) {
+  .watchlist-list .watchlist-row { grid-template-columns: minmax(0, 1fr) 36px; }
+  .watchlist-list .watchlist-main {
+    grid-template-columns: 76px minmax(0, 1fr) 76px 96px minmax(104px, .45fr);
+    gap: 12px;
+  }
+  .watchlist-list .watchlist-main .watchlist-spark { width: 76px; }
+}
+@media (max-width: 520px) {
+  .watchlist-list .watchlist-row {
+    grid-template-columns: minmax(0, 1fr) 28px;
+    column-gap: 5px;
+  }
+  .watchlist-list .watchlist-main {
+    grid-template-columns: 54px minmax(0, 1fr) 38px 54px minmax(66px, .55fr);
+    gap: 4px;
+  }
+  .watchlist-list .watchlist-main .watch-pair-mark { flex-basis: 54px; width: 54px; }
+  .watchlist-list .watchlist-main .watch-asset { flex-basis: 27px; width: 27px; height: 27px; }
+  .watchlist-list .watchlist-main .watchlist-spark { width: 38px; height: 24px; }
+  .watchlist-volume strong { font-size: 10px; }
+  .watchlist-volume small { font-size: 8px; }
+  .watchlist-list .watchlist-price > strong { font-size: 10px; }
+  .watchlist-list .watchlist-main .chg { min-width: 0; font-size: 9px; }
+}
