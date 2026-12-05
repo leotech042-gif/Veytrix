@@ -53,6 +53,7 @@ export function FundamentalsPage() {
   const [news, setNews] = useState<MarketNewsArticle[]>([]);
   const [newsLoading, setNewsLoading] = useState(true);
   const [newsError, setNewsError] = useState<string | null>(null);
+  const [calendarError, setCalendarError] = useState<string | null>(null);
   const [view, setView] = useState<"calendar" | "news">("calendar");
   const [loading, setLoading] = useState(true);
   const [impact, setImpact] = useState<"all" | "high" | "medium" | "low">("all");
@@ -80,8 +81,12 @@ export function FundamentalsPage() {
         const cal = await getEconomicCalendar();
         if (cancelled) return;
         setEvents(Array.isArray(cal) ? cal : []);
-      } catch {
-        /* empty */
+      } catch (error) {
+        if (!cancelled) {
+          setCalendarError(
+            error instanceof Error ? error.message : "Economic calendar is unavailable.",
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -371,8 +376,11 @@ export function FundamentalsPage() {
       {!loading && status?.state !== "connected" ? (
         <div className="home-empty">{status?.message ?? "Calendar offline"}</div>
       ) : null}
-      {!loading && status?.state === "connected" && filtered.length === 0 ? (
-        <div className="home-empty">No events this day</div>
+      {!loading && calendarError ? (
+        <div className="home-empty">{calendarError}</div>
+      ) : null}
+      {!loading && !calendarError && status?.state === "connected" && filtered.length === 0 ? (
+        <div className="home-empty">No events scheduled for this day.</div>
       ) : null}
       {!loading
         ? filtered.map((ev) => {
