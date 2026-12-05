@@ -377,7 +377,7 @@ export function MarketWatch({
     Record<string, Pick<MarketCandle, "time" | "close">[]>
   >({});
   const [hourlyHistory, setHourlyHistory] = useState<
-    Record<string, Pick<MarketCandle, "time" | "close">[]>
+    Record<string, Pick<MarketCandle, "time" | "close" | "volume">[]>
   >({});
 
   const quoteBySymbol = useMemo(
@@ -542,7 +542,7 @@ export function MarketWatch({
               const values = candles
                 .filter((candle) => Number.isFinite(candle.close) && candle.close > 0)
                 .slice(-24)
-                .map((candle) => ({ time: candle.time, close: candle.close }));
+                .map((candle) => ({ time: candle.time, close: candle.close, ...(typeof candle.volume === "number" && Number.isFinite(candle.volume) ? { volume: candle.volume } : {}) }));
               return [instrument.symbol.toUpperCase(), values] as const;
             } catch {
               return [
@@ -609,6 +609,14 @@ export function MarketWatch({
     return ((currentPrice - base) / base) * 100;
   }
 
+  function formatVolume(value: number | null): string {
+    if (value === null || !Number.isFinite(value)) return "—";
+    if (value >= 1_000_000_000) return (value / 1_000_000_000).toFixed(2) + "B";
+    if (value >= 1_000_000) return (value / 1_000_000).toFixed(2) + "M";
+    if (value >= 1_000) return (value / 1_000).toFixed(2) + "K";
+    return value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  }
+
   function formattedChange(value: number | null): string {
     if (value === null || !Number.isFinite(value)) return "—";
     return (value > 0 ? "+" : "") + value.toFixed(2) + "%";
@@ -671,7 +679,7 @@ export function MarketWatch({
 
       <div className="watchlist-columns">
         <span>{watchTitle}</span>
-        <span>LAST · CHG%</span>
+        <span>H1 TREND · 24H VOL · LAST / CHG%</span>
       </div>
 
       {feed.error ? (
@@ -728,9 +736,15 @@ export function MarketWatch({
           const last =
             quote?.last ?? quote?.bid ?? quote?.ask ?? undefined;
           const chg = changePercent(instrument);
-          const spark =
-            dailyHistory[instrument.symbol.toUpperCase()]?.map((c) => c.close) ??
-            [];
+          const symbolKey = instrument.symbol.toUpperCase();
+          const hourlyCandles = hourlyHistory[symbolKey] ?? [];
+          const spark = hourlyCandles.map((candle) => candle.close);
+          const volumeValues = hourlyCandles.slice(-24)
+            .map((candle) => candle.volume)
+            .filter((value): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0);
+          const volume = volumeValues.length > 0
+            ? volumeValues.reduce((total, value) => total + value, 0)
+            : null;
           const isFav = favorites.includes(instrument.symbol);
           const isSelected =
             selectedSymbol.toUpperCase() === instrument.symbol.toUpperCase();
@@ -771,6 +785,10 @@ export function MarketWatch({
                 ) : (
                   <span className="watchlist-spark empty" />
                 )}
+                <span className="watchlist-volume">
+                  <strong>{formatVolume(volume)}</strong>
+                  <small>24H VOL</small>
+                </span>
                 <span className="watchlist-price">
                   <strong>
                     {last !== undefined
