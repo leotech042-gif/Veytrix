@@ -10,6 +10,7 @@ import { MarketDataService } from "./market-data.service";
 
 const timeframes = new Set<string>([
   "M1",
+  "M3",
   "M5",
   "M15",
   "M30",
