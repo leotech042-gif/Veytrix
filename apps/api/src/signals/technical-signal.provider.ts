@@ -84,7 +84,6 @@ export class TechnicalSignalProvider implements SignalProvider {
         state: "disconnected",
         provider: "Veytrix Technical Engine",
         message: `Signal engine cannot scan because market data is disconnected. ${marketStatus.message}`,
-        updatedAt: new Date().toISOString(),
       };
     } catch (error) {
       this.logger.error("Unable to verify signal market-data connection", error);
@@ -92,7 +91,6 @@ export class TechnicalSignalProvider implements SignalProvider {
         state: "disconnected",
         provider: "Veytrix Technical Engine",
         message: "Signal engine cannot verify its live market-data connection.",
-        updatedAt: new Date().toISOString(),
       };
     }
   }
