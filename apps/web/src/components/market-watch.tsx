@@ -171,9 +171,13 @@ export function useMarketFeed(): MarketFeed {
     }
   }, []);
 
-  // Initial HTTP load (instruments + status + first quotes)
+  // Start the initial request after the effect commits. This keeps the
+  // synchronous state updates inside refresh out of the effect body.
   useEffect(() => {
-    void refresh();
+    const timer = window.setTimeout(() => {
+      void refresh();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [refresh]);
 
   // The API currently exposes HTTP routes only; refresh through that real
