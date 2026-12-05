@@ -481,7 +481,10 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
         (a, b) => new Date(a.time).getTime() - new Date(b.time).getTime(),
       );
 
-      this.historyCache.set(cacheKey, { at: Date.now(), candles });
+      // Do not cache empty results: a transient provider issue must be retryable.
+      if (candles.length > 0) {
+        this.historyCache.set(cacheKey, { at: Date.now(), candles });
+      }
       return candles;
     } catch (err) {
       this.lastConnectionIssue = "Tiingo could not be reached while requesting historical prices.";
