@@ -7,7 +7,7 @@ type BinanceSymbol = { symbol: string; pair: string; name: string; precision: nu
 @Injectable()
 export class BinanceMarketDataProvider implements MarketDataProvider {
   private readonly logger = new Logger(BinanceMarketDataProvider.name);
-  private readonly baseUrl = "https://api.binance.com";
+  private readonly baseUrl = "https://data-api.binance.vision";
   private readonly quoteCacheMs = 15_000;
   private quotesCache: MarketQuote[] = [];
   private quotesAt = 0;
