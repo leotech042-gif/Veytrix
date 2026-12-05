@@ -1,4 +1,4 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
 import type {
   EconomicEvent,
   EconomicImpact,
@@ -45,10 +45,18 @@ const CURRENCIES: Record<string, string> = {
 export class FfCalendarFundamentalsProvider implements FundamentalsProvider {
   private readonly logger = new Logger(FfCalendarFundamentalsProvider.name);
   private cache: { at: number; events: EconomicEvent[] } | null = null;
+  private lastIssue: string | null = null;
   private readonly cacheMs = 15 * 60_000;
   private readonly feedUrl = "https://nfs.faireconomy.media/ff_calendar_thisweek.json";
 
   getStatus(): FundamentalsStatus {
+    if (this.lastIssue) {
+      return {
+        state: "disconnected",
+        provider: "Forex Factory Calendar",
+        message: this.lastIssue,
+      };
+    }
     return {
       state: "connected",
       provider: "Forex Factory Calendar",
@@ -62,10 +70,16 @@ export class FfCalendarFundamentalsProvider implements FundamentalsProvider {
       return this.filterRange(this.cache.events, from, to);
     }
     try {
-      const response = await fetch(this.feedUrl, { headers: { Accept: "application/json" } });
+      const response = await fetch(this.feedUrl, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(10_000),
+      });
       if (!response.ok) {
-        this.logger.warn(`Forex Factory calendar HTTP ${response.status}`);
-        return this.filterRange(this.cache?.events ?? [], from, to);
+        const message = `Forex Factory calendar feed failed (HTTP ${response.status}).`;
+        this.lastIssue = message;
+        this.logger.warn(message);
+        if (this.cache) return this.filterRange(this.cache.events, from, to);
+        throw new ServiceUnavailableException(message);
       }
       const payload: unknown = await response.json();
       if (!Array.isArray(payload)) throw new Error("Invalid Forex Factory calendar response.");
@@ -80,10 +94,15 @@ export class FfCalendarFundamentalsProvider implements FundamentalsProvider {
         })
         .sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
       this.cache = { at: Date.now(), events };
+      this.lastIssue = null;
       return this.filterRange(events, from, to);
     } catch (error) {
-      this.logger.warn("Forex Factory calendar request failed.", error instanceof Error ? error.message : error);
-      return this.filterRange(this.cache?.events ?? [], from, to);
+      const message = error instanceof Error ? error.message : "Forex Factory calendar request failed.";
+      this.lastIssue = message;
+      this.logger.warn("Forex Factory calendar request failed.", message);
+      if (this.cache) return this.filterRange(this.cache.events, from, to);
+      if (error instanceof ServiceUnavailableException) throw error;
+      throw new ServiceUnavailableException("Forex Factory calendar is unreachable. Check the API server's internet connection.");
     }
   }
 
