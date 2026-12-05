@@ -102,24 +102,20 @@ export function useMarketFeed(): MarketFeed {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const currentStatus = await getMarketStatus();
-      setStatus(currentStatus);
-      setError(null);
-
-      // Instrument discovery is independent of live quote connectivity. Keep
-      // the catalogue available so the chart can still select a symbol while
-      // a provider is temporarily disconnected.
-      const instrumentResult = await Promise.allSettled([getMarketInstruments()]).then(
-        ([result]) => result,
-      );
+      // The instrument catalogue is static provider metadata. Fetch it even
+      // when live quote connectivity or the status endpoint is unavailable.
+      const [statusResult, instrumentResult] = await Promise.allSettled([
+        getMarketStatus(),
+        getMarketInstruments(),
+      ]);
 
       if (instrumentResult.status === "fulfilled") {
-        if (!instrumentResult.value.every(isInstrument)) {
-          setInstrumentError("The provider returned an invalid instrument list.");
-          setInstruments([]);
-        } else {
+        if (instrumentResult.value.every(isInstrument)) {
           setInstruments(instrumentResult.value);
           setInstrumentError(null);
+        } else {
+          setInstruments([]);
+          setInstrumentError("The provider returned an invalid instrument list.");
         }
       } else {
         setInstruments([]);
@@ -129,6 +125,22 @@ export function useMarketFeed(): MarketFeed {
             : "Instrument discovery failed.",
         );
       }
+
+      if (statusResult.status === "rejected") {
+        setStatus(null);
+        setError(
+          statusResult.reason instanceof MarketDataApiError
+            ? statusResult.reason.message
+            : "The market-data status endpoint could not be reached.",
+        );
+        setQuotes([]);
+        setQuoteError("Live quote availability could not be verified.");
+        return;
+      }
+
+      const currentStatus = statusResult.value;
+      setStatus(currentStatus);
+      setError(null);
 
       if (currentStatus.state !== "connected") {
         setQuotes([]);
@@ -139,25 +151,6 @@ export function useMarketFeed(): MarketFeed {
       const quoteResult = await Promise.allSettled([getMarketQuotes()]).then(
         ([result]) => result,
       );
-
-      if (instrumentResult.status === "fulfilled") {
-        if (!instrumentResult.value.every(isInstrument)) {
-          setInstrumentError(
-            "The provider returned an invalid instrument list.",
-          );
-          setInstruments([]);
-        } else {
-          setInstruments(instrumentResult.value);
-          setInstrumentError(null);
-        }
-      } else {
-        setInstruments([]);
-        setInstrumentError(
-          instrumentResult.reason instanceof Error
-            ? instrumentResult.reason.message
-            : "Instrument discovery failed.",
-        );
-      }
 
       if (quoteResult.status === "fulfilled") {
         if (!quoteResult.value.every(isQuote)) {
@@ -175,17 +168,6 @@ export function useMarketFeed(): MarketFeed {
             : "Quote refresh failed.",
         );
       }
-    } catch (reason) {
-      setStatus(null);
-      setInstruments([]);
-      setQuotes([]);
-      setInstrumentError(null);
-      setQuoteError(null);
-      setError(
-        reason instanceof MarketDataApiError
-          ? reason.message
-          : "The market-data API could not be reached.",
-      );
     } finally {
       setLoading(false);
       setRefreshing(false);
