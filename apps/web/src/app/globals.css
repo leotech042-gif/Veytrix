@@ -462,7 +462,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .chart-timeframe-btn.active { color:var(--accent); border-color:var(--accent-dim); background:color-mix(in srgb,var(--accent) 12%,var(--surface)); }
 
 
-/* Market watch rows use the current component structure (star + linked quote row). */
+/* Market watch — explicit columns matching the live JSX structure. */
 .watchlist-list {
   display: grid;
   list-style: none;
@@ -472,7 +472,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 }
 .watchlist-list .watchlist-row {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 34px;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -481,31 +481,18 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   border-bottom: 1px solid var(--watch-border, var(--border-subtle));
   background: var(--watch-row, var(--surface));
 }
-.watchlist-star {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  color: var(--muted);
-  background: transparent;
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
-}
-.watchlist-star[aria-pressed="true"] { color: var(--warning); }
+.watchlist-list .watchlist-row.selected { background: var(--surface-hover); }
 .watchlist-main {
   display: grid;
-  grid-template-columns: 70px minmax(0, 1fr) 54px minmax(78px, .55fr);
+  grid-template-columns: 70px minmax(0, 1fr) 64px 78px minmax(96px, .7fr);
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   color: inherit;
   text-decoration: none;
 }
-.watchlist-main .watch-pair-mark { flex-basis: 70px; width: 70px; }
+.watchlist-main > * { min-width: 0; }
+.watchlist-main .watch-pair-mark { flex: 0 0 70px; width: 70px; }
 .watchlist-meta {
   display: flex;
   flex-direction: column;
@@ -527,13 +514,67 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.watchlist-main .watchlist-spark { width: 54px; height: 28px; }
-.watchlist-main .watchlist-spark.empty { display: block; }
-.watchlist-main .watchlist-price { min-width: 0; align-items: flex-end; }
-.watchlist-main .watchlist-price > strong { font-size: 13px; }
+.watchlist-main .watchlist-spark {
+  display: block;
+  width: 64px;
+  height: 30px;
+  min-width: 0;
+}
+.watchlist-main .watchlist-spark path {
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.watchlist-main .watchlist-spark path.up { stroke: var(--success); }
+.watchlist-main .watchlist-spark path.down { stroke: var(--danger); }
+.watchlist-main .watchlist-spark.empty { border-bottom: 1px dashed var(--border-subtle); }
+.watchlist-volume {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.watchlist-volume strong {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.watchlist-volume small,
+.watchlist-price small {
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .45px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.watchlist-price {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.watchlist-price > strong {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .watchlist-main .chg {
-  min-width: 60px;
-  padding: 3px 6px;
+  min-width: 58px;
+  padding: 3px 5px;
   border-radius: 6px;
   color: var(--muted);
   background: var(--surface-raised);
@@ -541,6 +582,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   font-size: 10px;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .watchlist-main .chg.up {
   color: var(--success);
@@ -550,27 +592,22 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 12%, var(--surface));
 }
-.watchlist-list .watchlist-row.selected {
-  background: var(--surface-hover);
+.watchlist-star {
+  display: grid;
+  place-self: center end;
+  place-items: center;
+  width: 30px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
 }
-@media (min-width: 900px) {
-  .watchlist-list .watchlist-row { grid-template-columns: 34px minmax(0, 1fr); padding: 10px 20px; }
-  .watchlist-main { grid-template-columns: 76px minmax(0, 1fr) 76px minmax(100px, .45fr); gap: 12px; }
-  .watchlist-main .watchlist-spark { width: 76px; }
-}
-@media (max-width: 520px) {
-  .watchlist-list .watchlist-row { min-height: 68px; padding: 8px 9px; gap: 5px; }
-  .watchlist-main {
-    grid-template-columns: 58px minmax(0, 1fr) 38px minmax(68px, .55fr);
-    gap: 5px;
-  }
-  .watchlist-main .watch-pair-mark { flex-basis: 58px; width: 58px; }
-  .watchlist-main .watch-asset { flex-basis: 29px; width: 29px; height: 29px; }
-  .watchlist-main .watchlist-spark { width: 38px; height: 24px; }
-  .watchlist-main .watchlist-price > strong { font-size: 11px; }
-  .watchlist-main .chg { min-width: 54px; font-size: 9px; }
-}
-
+.watchlist-star[aria-pressed="true"] { color: var(--warning); }
 .watchlist-feed-tag {
   color: var(--muted);
   font-size: 8px;
@@ -582,6 +619,34 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .watchlist-feed-tag.delayed { color: var(--warning); }
 .watchlist-feed-tag.missing { color: var(--muted); }
 
+@media (min-width: 900px) {
+  .watchlist-list .watchlist-row { grid-template-columns: minmax(0, 1fr) 36px; padding: 10px 20px; }
+  .watchlist-main { grid-template-columns: 76px minmax(110px, 1fr) 76px 90px minmax(112px, .65fr); gap: 12px; }
+  .watchlist-main .watchlist-spark { width: 76px; }
+}
+@media (max-width: 600px) {
+  .watchlist-list .watchlist-row { min-height: 66px; padding: 7px 8px; gap: 4px; }
+  .watchlist-main {
+    grid-template-columns: 48px minmax(36px, 1fr) 38px 46px minmax(68px, .8fr);
+    gap: 4px;
+  }
+  .watchlist-main .watch-pair-mark { flex-basis: 48px; width: 48px; }
+  .watchlist-main .watch-asset { flex-basis: 27px; width: 27px; height: 27px; font-size: 10px; }
+  .watchlist-main .watchlist-spark { width: 38px; height: 24px; }
+  .watchlist-volume strong { font-size: 9px; }
+  .watchlist-volume small,
+  .watchlist-price small { font-size: 7px; letter-spacing: 0; }
+  .watchlist-price > strong { font-size: 10px; }
+  .watchlist-main .chg { min-width: 0; padding: 2px 3px; font-size: 8px; }
+  .watchlist-star { width: 26px; font-size: 20px; }
+}
+.watchlist-compact .watchlist-list .watchlist-row { padding-right: 7px; padding-left: 7px; }
+.watchlist-compact .watchlist-main { grid-template-columns: 46px minmax(34px, 1fr) 34px 42px minmax(64px, .75fr); gap: 4px; }
+.watchlist-compact .watchlist-main .watch-pair-mark { flex-basis: 46px; width: 46px; }
+.watchlist-compact .watchlist-main .watch-asset { flex-basis: 26px; width: 26px; height: 26px; }
+.watchlist-compact .watchlist-main .watchlist-spark { width: 34px; height: 22px; }
+.watchlist-compact .watchlist-price > strong { font-size: 10px; }
+.watchlist-compact .watchlist-star { width: 24px; }
 /* TradingView chart embed — responsive controls and fluid chart surface. */
 .trading-chart-panel:not(.chart-alien) {
   display: flex;
