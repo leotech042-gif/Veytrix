@@ -379,6 +379,12 @@ export function MarketWatch({
   const [hourlyHistory, setHourlyHistory] = useState<
     Record<string, Pick<MarketCandle, "time" | "close" | "volume">[]>
   >({});
+  const [historyRetry, setHistoryRetry] = useState(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setHistoryRetry((value) => value + 1), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const quoteBySymbol = useMemo(
     () =>
@@ -509,7 +515,9 @@ export function MarketWatch({
       if (!active) return;
       setDailyHistory((current) => {
         const next = { ...current };
-        for (const [symbol, values] of entries) next[symbol] = values;
+        for (const [symbol, values] of entries) {
+          if (values.length >= 2) next[symbol] = values;
+        }
         return next;
       });
     })();
@@ -517,7 +525,7 @@ export function MarketWatch({
     return () => {
       active = false;
     };
-  }, [dailyHistory, feed.status?.state, filtered]);
+  }, [dailyHistory, feed.status?.state, filtered, historyRetry]);
 
   useEffect(() => {
     if (feed.status?.state !== "connected" || filtered.length === 0) return;
@@ -560,14 +568,16 @@ export function MarketWatch({
       if (!active) return;
       setHourlyHistory((current) => {
         const next = { ...current };
-        for (const [symbol, values] of entries) next[symbol] = values;
+        for (const [symbol, values] of entries) {
+          if (values.length >= 2) next[symbol] = values;
+        }
         return next;
       });
     })();
     return () => {
       active = false;
     };
-  }, [filtered, feed.status?.state, hourlyHistory]);
+  }, [filtered, feed.status?.state, hourlyHistory, historyRetry]);
 
   const currentRows = filtered.slice(0, 40);
   const watchTitle =
