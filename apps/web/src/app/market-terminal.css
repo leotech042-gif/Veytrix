@@ -867,3 +867,65 @@
   .vx-shell .watchlist-volume { display: none !important; }
   .vx-shell .watchlist-star { width: 28px; min-width: 28px; }
 }
+
+
+/* Keep the chart, chart tools, and side room inside their allocated workspace panes. */
+.vx-shell .vx-body.with-room {
+  display: flex;
+  flex-direction: row;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.vx-shell .vx-chart-pane.desktop-pane {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.vx-shell .vx-room-pane:not(.is-chart) {
+  flex: 0 1 auto;
+  min-width: 280px;
+  max-width: min(55vw, 720px);
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-canvas-wrap,
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-canvas {
+  min-width: 0;
+  min-height: 0 !important;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-bottom-dock {
+  grid-template-columns: minmax(0,1.2fr) minmax(0,.8fr) repeat(3,minmax(0,.62fr));
+  min-width: 0;
+  max-width: 100%;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-control-panel {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+}
+@media (max-width: 899px) {
+  .vx-shell .vx-body.with-room {
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .vx-shell .vx-chart-pane.desktop-pane { display: none !important; }
+  .vx-shell .vx-room-pane:not(.is-chart) {
+    width: 100% !important;
+    max-width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+}
