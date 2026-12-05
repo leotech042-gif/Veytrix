@@ -6,7 +6,9 @@ import { FinnhubFundamentalsProvider } from "./finnhub-fundamentals.provider";
 import { TiingoNewsProvider } from "./tiingo-news.provider";
 import { FfCalendarFundamentalsProvider } from "./ff-calendar.provider";
 
-const useFinnhub = process.env.FUNDAMENTALS_PROVIDER?.trim().toLowerCase() === "finnhub";
+const useFinnhub =
+  process.env.FUNDAMENTALS_PROVIDER?.trim().toLowerCase() === "finnhub" &&
+  Boolean(process.env.FINNHUB_API_KEY?.trim());
 
 @Module({
   controllers: [FundamentalsController],
