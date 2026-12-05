@@ -7,6 +7,7 @@ import { useMarketFavorites } from "./market-watch";
 
 const timeframes: ChartTimeframe[] = [
   "M1",
+  "M3",
   "M5",
   "M15",
   "M30",
@@ -18,6 +19,7 @@ const timeframes: ChartTimeframe[] = [
 
 const tradingViewIntervals: Record<ChartTimeframe, string> = {
   M1: "1",
+  M3: "3",
   M5: "5",
   M15: "15",
   M30: "30",
