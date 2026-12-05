@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
 import type {
   ChartTimeframe,
   MarketCandle,
@@ -55,23 +55,44 @@ interface SetupResult {
 export class TechnicalSignalProvider implements SignalProvider {
   private readonly logger = new Logger(TechnicalSignalProvider.name);
   private readonly signalCache = new Map<string, CachedSignal>();
-  private readonly signalCacheMs = 10 * 60_000;
+  private readonly signalCacheMs = 60_000;
 
   constructor(
     @Inject(MARKET_DATA_PROVIDER)
     private readonly marketData: MarketDataProvider,
   ) {}
 
-  getStatus(): SignalProviderStatus {
-    const open = isForexMarketOpen();
-    return {
-      state: "connected",
-      provider: "Veytrix Technical Engine",
-      message: open
-        ? "Market open · multi-TF PA · setup on confluence"
-        : "Market closed · last bias held",
-      updatedAt: new Date().toISOString(),
-    };
+  async getStatus(): Promise<SignalProviderStatus> {
+    try {
+      const marketStatus = await this.marketData.getStatus();
+      if (marketStatus.state === "connected") {
+        return {
+          state: "connected",
+          provider: "Veytrix Technical Engine",
+          message: `Live market feed connected · ${marketStatus.provider ?? "market data"} · multi-TF PA/SMC analysis`,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      if (marketStatus.state === "unconfigured") {
+        return {
+          state: "unconfigured",
+          provider: null,
+          message: "Signal engine is waiting for a configured live market-data provider.",
+        };
+      }
+      return {
+        state: "disconnected",
+        provider: "Veytrix Technical Engine",
+        message: `Signal engine cannot scan because market data is disconnected. ${marketStatus.message}`,
+      };
+    } catch (error) {
+      this.logger.error("Unable to verify signal market-data connection", error);
+      return {
+        state: "disconnected",
+        provider: "Veytrix Technical Engine",
+        message: "Signal engine cannot verify its live market-data connection.",
+      };
+    }
   }
 
   async getSignals(query?: SignalQuery): Promise<readonly TradingSignal[]> {
@@ -81,12 +102,12 @@ export class TechnicalSignalProvider implements SignalProvider {
         ? ((await this.marketData.getInstruments()) as MarketInstrument[])
         : [];
 
-      if (!quotes.length && !query?.instrument) {
-        this.logger.warn("No quotes available for signal scan.");
-        return [];
+      if (!quotes.length) {
+        throw new ServiceUnavailableException(
+          "Signal scan unavailable: the market-data provider returned no live quotes.",
+        );
       }
 
-      const marketOpen = isForexMarketOpen();
       const instrumentFilter = query?.instrument?.toUpperCase();
       const favorites = (query?.favorites ?? [])
         .map((s) => s.toUpperCase())
@@ -105,20 +126,24 @@ export class TechnicalSignalProvider implements SignalProvider {
       const deep = Boolean(instrumentFilter);
 
       for (const symbol of symbols) {
+        const quote = quotes.find(
+          (q) => q.instrument.toUpperCase() === symbol,
+        );
+        if (
+          !quote ||
+          ![quote.last, quote.bid, quote.ask].some(
+            (value) => typeof value === "number" && Number.isFinite(value) && value > 0,
+          )
+        ) {
+          this.logger.warn(`Skipping ${symbol}: no usable live quote is available.`);
+          continue;
+        }
+
         const cached = this.signalCache.get(symbol);
         if (cached && Date.now() - cached.at < this.signalCacheMs) {
           signals.push(cached.signal);
           continue;
         }
-
-        const quote =
-          quotes.find((q) => q.instrument.toUpperCase() === symbol) ??
-          ({
-            instrument: symbol,
-            asOf: new Date().toISOString(),
-            last: undefined,
-            delayed: true,
-          } as MarketQuote);
 
         const instrument =
           instruments.find((i) => i.symbol.toUpperCase() === symbol) ??
@@ -129,6 +154,9 @@ export class TechnicalSignalProvider implements SignalProvider {
             pricePrecision: 5,
           } satisfies MarketInstrument);
 
+        // Crypto trades continuously; forex/metals follow their market session.
+        const marketOpen =
+          instrument.category === "crypto" || isForexMarketOpen();
         const analysis = await this.analysePair(
           quote,
           instrument,
@@ -153,7 +181,12 @@ export class TechnicalSignalProvider implements SignalProvider {
       });
     } catch (err) {
       this.logger.error("Signal scan failed", err);
-      return [];
+      if (err instanceof ServiceUnavailableException) throw err;
+      throw new ServiceUnavailableException(
+        err instanceof Error
+          ? `Signal scan failed: ${err.message}`
+          : "Signal scan failed because the market-data service could not complete the request.",
+      );
     }
   }
 

@@ -376,6 +376,9 @@ export function MarketWatch({
   const [dailyHistory, setDailyHistory] = useState<
     Record<string, Pick<MarketCandle, "time" | "close">[]>
   >({});
+  const [hourlyHistory, setHourlyHistory] = useState<
+    Record<string, Pick<MarketCandle, "time" | "close">[]>
+  >({});
 
   const quoteBySymbol = useMemo(
     () =>
@@ -407,25 +410,52 @@ export function MarketWatch({
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return feed.instruments.filter((instrument) => {
-      const isFavorite = favorites.includes(instrument.symbol);
-      const matchesTab = favoritesOnly
-        ? isFavorite
-        : tab === "watchlist"
-          ? isFavorite || query.length > 0
-          : tab === "all"
-            ? true
-            : tab === "metals"
-              ? instrument.category === "metals"
-              : tab === "forex"
-                ? instrument.category === "forex"
-                : instrument.category === "crypto";
-      const matchesSearch =
-        !query ||
-        instrument.symbol.toLowerCase().includes(query) ||
-        instrument.displayName.toLowerCase().includes(query);
-      return matchesTab && matchesSearch;
-    });
+    const preferredOrder = [
+      "XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD",
+      "USDCAD", "USDCHF", "NZDUSD", "GBPJPY", "EURJPY", "BTCUSD",
+      "ETHUSD", "BNBUSD", "SOLUSD", "XRPUSD",
+    ];
+    const categoryOrder: Record<string, number> = {
+      metals: 0, forex: 1, crypto: 2, indices: 3, energy: 4,
+      synthetic: 5, other: 6,
+    };
+    const preferredRank = new Map(preferredOrder.map((symbol, index) => [symbol, index]));
+    return feed.instruments
+      .filter((instrument) => {
+        const isFavorite = favorites.includes(instrument.symbol);
+        const matchesTab = favoritesOnly
+          ? isFavorite
+          : tab === "watchlist"
+            ? isFavorite || query.length > 0
+            : tab === "all"
+              ? true
+              : tab === "metals"
+                ? instrument.category === "metals"
+                : tab === "forex"
+                  ? instrument.category === "forex"
+                  : instrument.category === "crypto";
+        const matchesSearch =
+          !query ||
+          instrument.symbol.toLowerCase().includes(query) ||
+          instrument.displayName.toLowerCase().includes(query);
+        return matchesTab && matchesSearch;
+      })
+      .sort((a, b) => {
+        if (tab === "watchlist" || favoritesOnly) {
+          const aFavorite = favorites.indexOf(a.symbol);
+          const bFavorite = favorites.indexOf(b.symbol);
+          if (aFavorite !== -1 && bFavorite !== -1) return aFavorite - bFavorite;
+          if (aFavorite !== -1) return -1;
+          if (bFavorite !== -1) return 1;
+        }
+        const categoryDifference =
+          (categoryOrder[a.category] ?? 99) - (categoryOrder[b.category] ?? 99);
+        if (categoryDifference !== 0) return categoryDifference;
+        const aRank = preferredRank.get(a.symbol.toUpperCase()) ?? Number.MAX_SAFE_INTEGER;
+        const bRank = preferredRank.get(b.symbol.toUpperCase()) ?? Number.MAX_SAFE_INTEGER;
+        if (aRank !== bRank) return aRank - bRank;
+        return a.symbol.localeCompare(b.symbol);
+      });
   }, [favorites, favoritesOnly, feed.instruments, search, tab]);
 
   useEffect(() => {
@@ -488,6 +518,56 @@ export function MarketWatch({
       active = false;
     };
   }, [dailyHistory, feed.status?.state, filtered]);
+
+  useEffect(() => {
+    if (feed.status?.state !== "connected" || filtered.length === 0) return;
+    let active = true;
+    const missing = filtered
+      .slice(0, 40)
+      .filter((instrument) => !hourlyHistory[instrument.symbol.toUpperCase()]);
+    if (missing.length === 0) return;
+
+    void (async () => {
+      const entries: (readonly [
+        string,
+        Pick<MarketCandle, "time" | "close">[],
+      ])[] = [];
+      for (let index = 0; index < missing.length; index += 3) {
+        if (!active) return;
+        const batch = missing.slice(index, index + 3);
+        const batchEntries = await Promise.all(
+          batch.map(async (instrument) => {
+            try {
+              const candles = await getMarketHistory(instrument.symbol, "H1");
+              const values = candles
+                .filter((candle) => Number.isFinite(candle.close) && candle.close > 0)
+                .slice(-24)
+                .map((candle) => ({ time: candle.time, close: candle.close }));
+              return [instrument.symbol.toUpperCase(), values] as const;
+            } catch {
+              return [
+                instrument.symbol.toUpperCase(),
+                [] as Pick<MarketCandle, "time" | "close">[],
+              ] as const;
+            }
+          }),
+        );
+        entries.push(...batchEntries);
+        if (index + 3 < missing.length) {
+          await new Promise((resolve) => window.setTimeout(resolve, 250));
+        }
+      }
+      if (!active) return;
+      setHourlyHistory((current) => {
+        const next = { ...current };
+        for (const [symbol, values] of entries) next[symbol] = values;
+        return next;
+      });
+    })();
+    return () => {
+      active = false;
+    };
+  }, [filtered, feed.status?.state, hourlyHistory]);
 
   const currentRows = filtered.slice(0, 40);
   const watchTitle =
@@ -664,15 +744,6 @@ export function MarketWatch({
                 (chg != null && chg >= 0 ? " up" : chg != null ? " down" : "")
               }
             >
-              <button
-                type="button"
-                className="watchlist-star"
-                aria-label={isFav ? "Remove from watchlist" : "Add to watchlist"}
-                aria-pressed={isFav}
-                onClick={() => toggle(instrument.symbol)}
-              >
-                {isFav ? "★" : "☆"}
-              </button>
               <Link
                 href={`/charts?symbol=${encodeURIComponent(instrument.symbol)}`}
                 className="watchlist-main"
@@ -692,6 +763,7 @@ export function MarketWatch({
                     <path
                       d={sparklinePath(spark)}
                       fill="none"
+                      className={spark[spark.length - 1] >= spark[0] ? "up" : "down"}
                       stroke="currentColor"
                       strokeWidth="1.5"
                     />
@@ -721,6 +793,15 @@ export function MarketWatch({
                   </small>
                 </span>
               </Link>
+              <button
+                type="button"
+                className="watchlist-star"
+                aria-label={isFav ? "Remove from watchlist" : "Add to watchlist"}
+                aria-pressed={isFav}
+                onClick={() => toggle(instrument.symbol)}
+              >
+                {isFav ? "★" : "☆"}
+              </button>
             </li>
           );
         })}

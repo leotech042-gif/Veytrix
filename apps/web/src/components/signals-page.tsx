@@ -132,6 +132,13 @@ export function SignalsPage() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
   async function scanOne(s: string) {
     setRefreshing(true);
     setScanError(null);
