@@ -593,3 +593,176 @@
   .chart-dock-icon small { font-size: 7px; }
   .chart-dock-chevron { right: 5px; }
 }
+
+
+/* Refined terminal chart surface — no top selector bar, controls stay docked below. */
+.vx-shell .trading-chart-panel:not(.chart-alien) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--bg-elevated);
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-canvas-wrap {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 320px !important;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-canvas {
+  width: 100%;
+  height: 100% !important;
+  min-height: 320px !important;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-bottom-dock {
+  flex: 0 0 auto;
+  grid-template-columns: minmax(112px,1.25fr) minmax(82px,.85fr) repeat(3,minmax(58px,.62fr));
+  gap: 5px;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: var(--surface);
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-dock-control {
+  min-height: 50px;
+  padding: 6px 28px 6px 11px;
+  border-color: var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-dock-control strong {
+  font-size: 12px;
+  letter-spacing: .01em;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-dock-icon {
+  min-height: 50px;
+  border-radius: 10px;
+  font-size: 18px;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-control-panel {
+  flex: 0 0 auto;
+  max-height: min(42vh,360px);
+  margin: 0;
+  padding: 14px 16px;
+  overflow-y: auto;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: var(--bg-elevated);
+  box-shadow: 0 -10px 28px rgba(0,0,0,.10);
+  animation: chart-panel-in .16s ease-out;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-data-footer {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 6px 12px 8px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--muted);
+  font-size: 9px;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-overlay {
+  z-index: 5;
+  background: color-mix(in srgb,var(--bg-elevated) 88%,transparent);
+  backdrop-filter: blur(8px);
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-placeholder-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin: 0 auto 10px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  color: var(--accent);
+  background: var(--surface);
+  font-size: 22px;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-control-panel-head {
+  position: sticky;
+  top: -14px;
+  z-index: 1;
+  padding: 2px 0 9px;
+  background: var(--bg-elevated);
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-interval-grid {
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 8px;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-interval-grid button {
+  min-height: 42px;
+  border-radius: 10px;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien) .chart-market-picker select {
+  min-height: 46px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien).chart-fullscreen {
+  z-index: 999 !important;
+  border: 0;
+  border-radius: 0;
+}
+.vx-shell .trading-chart-panel:not(.chart-alien).chart-fullscreen .chart-canvas-wrap {
+  min-height: 0 !important;
+}
+@media (min-width: 701px) {
+  .vx-shell .trading-chart-panel:not(.chart-alien) .chart-canvas-wrap {
+    min-height: 420px !important;
+  }
+  .vx-shell .trading-chart-panel:not(.chart-alien) .chart-bottom-dock {
+    padding: 9px 12px;
+  }
+}
+@media (max-width: 700px) {
+  .vx-shell .trading-chart-panel:not(.chart-alien) {
+    border-radius: 12px;
+  }
+  .vx-shell .trading-chart-panel:not(.chart-alien) .chart-canvas-wrap {
+    min-height: 0 !important;
+  }
+  .vx-shell .trading-chart-panel:not(.chart-alien) .chart-bottom-dock {
+    grid-template-columns: minmax(82px,1.15fr) minmax(60px,.75fr) repeat(3,minmax(40px,.55fr));
+    gap: 3px;
+    padding: 6px;
+    padding-bottom: max(6px,env(safe-area-inset-bottom));
+  }
+  .vx-shell .trading-chart-panel:not(.chart-alien) .chart-dock-control,
+  .vx-shell .trading-chart-panel:not(.chart-alien) .chart-dock-icon {
+    min-height: 46px;
+    padding-inline: 5px;
+    border-radius: 9px;
+  }
+  .vx-shell .trading-chart-panel:not(.chart-alien) .chart-dock-control strong {
+    font-size: 10px;
+  }
+  .vx-shell .trading-chart-panel:not(.chart-alien) .chart-dock-icon small {
+    font-size: 7px;
+  }
+  .vx-shell .trading-chart-panel:not(.chart-alien) .chart-control-panel {
+    max-height: 38dvh;
+    padding: 11px 12px;
+  }
+  .vx-shell .trading-chart-panel:not(.chart-alien) .chart-data-footer {
+    padding: 5px 9px max(6px,env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 360px) {
+  .vx-shell .trading-chart-panel:not(.chart-alien) .chart-bottom-dock {
+    grid-template-columns: minmax(74px,1.1fr) minmax(54px,.72fr) repeat(3,minmax(36px,.52fr));
+  }
+  .vx-shell .trading-chart-panel:not(.chart-alien) .chart-dock-icon small {
+    font-size: 6px;
+  }
+}
