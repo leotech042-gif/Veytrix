@@ -35,7 +35,7 @@ const defaults: UserPreferences = {
   bullishColor: "#26b88a",
   bearishColor: "#e0646f",
   accentColor: "#b79a68",
-  defaultInstrument: "",
+  defaultInstrument: "XAUUSD",
   showSma: false,
   showEma: false,
   showVolume: false,
@@ -85,7 +85,7 @@ function parsePreferences(stored: string | null): UserPreferences {
       bearishColor: legacyDefaultPalette ? defaults.bearishColor : color(candidate.bearishColor, defaults.bearishColor),
       accentColor: legacyDefaultPalette ? defaults.accentColor : color(candidate.accentColor, defaults.accentColor),
       defaultInstrument:
-        typeof candidate.defaultInstrument === "string"
+        typeof candidate.defaultInstrument === "string" && candidate.defaultInstrument.trim()
           ? candidate.defaultInstrument
           : defaults.defaultInstrument,
       showSma: Boolean(candidate.showSma),

@@ -102,32 +102,20 @@ export function useMarketFeed(): MarketFeed {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const currentStatus = await getMarketStatus();
-      setStatus(currentStatus);
-      setError(null);
-
-      if (currentStatus.state !== "connected") {
-        setInstruments([]);
-        setQuotes([]);
-        setInstrumentError(null);
-        setQuoteError(null);
-        return;
-      }
-
-      const [instrumentResult, quoteResult] = await Promise.allSettled([
+      // The instrument catalogue is static provider metadata. Fetch it even
+      // when live quote connectivity or the status endpoint is unavailable.
+      const [statusResult, instrumentResult] = await Promise.allSettled([
+        getMarketStatus(),
         getMarketInstruments(),
-        getMarketQuotes(),
       ]);
 
       if (instrumentResult.status === "fulfilled") {
-        if (!instrumentResult.value.every(isInstrument)) {
-          setInstrumentError(
-            "The provider returned an invalid instrument list.",
-          );
-          setInstruments([]);
-        } else {
+        if (instrumentResult.value.every(isInstrument)) {
           setInstruments(instrumentResult.value);
           setInstrumentError(null);
+        } else {
+          setInstruments([]);
+          setInstrumentError("The provider returned an invalid instrument list.");
         }
       } else {
         setInstruments([]);
@@ -137,6 +125,32 @@ export function useMarketFeed(): MarketFeed {
             : "Instrument discovery failed.",
         );
       }
+
+      if (statusResult.status === "rejected") {
+        setStatus(null);
+        setError(
+          statusResult.reason instanceof MarketDataApiError
+            ? statusResult.reason.message
+            : "The market-data status endpoint could not be reached.",
+        );
+        setQuotes([]);
+        setQuoteError("Live quote availability could not be verified.");
+        return;
+      }
+
+      const currentStatus = statusResult.value;
+      setStatus(currentStatus);
+      setError(null);
+
+      if (currentStatus.state !== "connected") {
+        setQuotes([]);
+        setQuoteError(currentStatus.message || "Live quotes are unavailable.");
+        return;
+      }
+
+      const quoteResult = await Promise.allSettled([getMarketQuotes()]).then(
+        ([result]) => result,
+      );
 
       if (quoteResult.status === "fulfilled") {
         if (!quoteResult.value.every(isQuote)) {
@@ -154,17 +168,6 @@ export function useMarketFeed(): MarketFeed {
             : "Quote refresh failed.",
         );
       }
-    } catch (reason) {
-      setStatus(null);
-      setInstruments([]);
-      setQuotes([]);
-      setInstrumentError(null);
-      setQuoteError(null);
-      setError(
-        reason instanceof MarketDataApiError
-          ? reason.message
-          : "The market-data API could not be reached.",
-      );
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -218,6 +221,7 @@ const favoritesKey = "veytrix.market-favorites.v1";
 const favoritesEvent = "veytrix-market-favorites-change";
 let favoritesRaw: string | null | undefined;
 let cachedFavorites: string[] = [];
+const defaultFavorites = ["XAUUSD"];
 const emptyFavorites: string[] = [];
 
 function getFavoritesSnapshot(): string[] {
@@ -225,11 +229,11 @@ function getFavoritesSnapshot(): string[] {
     const raw = localStorage.getItem(favoritesKey);
     if (raw === favoritesRaw) return cachedFavorites;
     favoritesRaw = raw;
-    const value: unknown = raw ? JSON.parse(raw) : [];
+    const value: unknown = raw ? JSON.parse(raw) : defaultFavorites;
     cachedFavorites =
-      Array.isArray(value) && value.every((item) => typeof item === "string")
+      Array.isArray(value) && value.every((item) => typeof item === "string") && value.length > 0
         ? value
-        : [];
+        : defaultFavorites;
   } catch (error) {
     console.warn("Unable to read saved market favourites.", error);
   }

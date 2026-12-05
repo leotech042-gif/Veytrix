@@ -296,10 +296,12 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     if (fxSymbols.length > 0) {
       const params = new URLSearchParams({
         tickers: fxSymbols.map((symbol) => symbol.ticker).join(","),
-        token: this.apiKey,
       });
       try {
-        const response = await fetch(`${this.baseUrl}/tiingo/fx/top?${params.toString()}`);
+        const response = await fetch(`${this.baseUrl}/tiingo/fx/top?${params.toString()}`, {
+          headers: { Authorization: `Token ${this.apiKey}` },
+          signal: AbortSignal.timeout(12_000),
+        });
         if (!response.ok) {
           this.lastConnectionIssue = response.status === 401
             ? "Tiingo FX rejected the API key (HTTP 401)."
@@ -415,12 +417,14 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       startDate,
       endDate,
       resampleFreq,
-      token: this.apiKey,
     });
     const url = `${historyPath}?${historyParams.toString()}`;
 
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, {
+        headers: { Authorization: `Token ${this.apiKey}` },
+        signal: AbortSignal.timeout(12_000),
+      });
       if (!res.ok) {
         this.lastConnectionIssue = res.status === 401
           ? "Tiingo rejected the API key while requesting historical prices (HTTP 401)."
