@@ -1,4 +1,4 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
 import type {
   EconomicEvent,
   EconomicImpact,
@@ -36,6 +36,7 @@ export class FinnhubFundamentalsProvider implements FundamentalsProvider {
   private readonly baseUrl = "https://finnhub.io/api/v1";
   private cache: { at: number; events: EconomicEvent[] } | null = null;
   private readonly cacheMs = 20 * 60_000;
+  private lastIssue: string | null = null;
 
   getStatus(): FundamentalsStatus {
     if (!this.apiKey) {
@@ -44,6 +45,13 @@ export class FinnhubFundamentalsProvider implements FundamentalsProvider {
         provider: null,
         message:
           "FINNHUB_API_KEY is not set. Add it to the API environment to load the economic calendar.",
+      };
+    }
+    if (this.lastIssue) {
+      return {
+        state: "disconnected",
+        provider: "Finnhub Economic Calendar",
+        message: this.lastIssue,
       };
     }
     return {
@@ -58,7 +66,7 @@ export class FinnhubFundamentalsProvider implements FundamentalsProvider {
     from?: string,
     to?: string,
   ): Promise<readonly EconomicEvent[]> {
-    if (!this.apiKey) return [];
+    if (!this.apiKey) throw new ServiceUnavailableException("FINNHUB_API_KEY is not configured.");
 
     if (this.cache && Date.now() - this.cache.at < this.cacheMs) {
       return this.cache.events;
@@ -73,10 +81,13 @@ export class FinnhubFundamentalsProvider implements FundamentalsProvider {
 
     try {
       const url = `${this.baseUrl}/calendar/economic?from=${start}&to=${end}&token=${this.apiKey}`;
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
       if (!res.ok) {
-        this.logger.warn(`Finnhub calendar HTTP ${res.status}`);
-        return this.cache?.events ?? [];
+        const message = `Finnhub economic calendar failed (HTTP ${res.status}). Check the API key and account access.`;
+        this.lastIssue = message;
+        this.logger.warn(message);
+        if (this.cache) return this.cache.events;
+        throw new ServiceUnavailableException(message);
       }
 
       const body = (await res.json()) as {
@@ -94,13 +105,15 @@ export class FinnhubFundamentalsProvider implements FundamentalsProvider {
         );
 
       this.cache = { at: Date.now(), events };
+      this.lastIssue = null;
       return events;
     } catch (err) {
-      this.logger.warn(
-        "Finnhub calendar failed",
-        err instanceof Error ? err.message : err,
-      );
-      return this.cache?.events ?? [];
+      const message = err instanceof Error ? err.message : "Finnhub calendar request failed.";
+      this.lastIssue = message;
+      this.logger.warn("Finnhub calendar failed", message);
+      if (this.cache) return this.cache.events;
+      if (err instanceof ServiceUnavailableException) throw err;
+      throw new ServiceUnavailableException("Finnhub economic calendar is unreachable. Check the API server's internet connection.");
     }
   }
 

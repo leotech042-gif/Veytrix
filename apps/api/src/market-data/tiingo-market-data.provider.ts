@@ -37,7 +37,7 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     string,
     { at: number; candles: MarketCandle[] }
   >();
-  private readonly historyCacheMs = 15 * 60_000; // 15 minutes
+  private readonly historyCacheMs = 60 * 60_000; // one hour; keep within Tiingo free-tier history limits
 
   private readonly symbols: SymbolDef[] = [
     // Forex Majors
@@ -426,6 +426,7 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
         signal: AbortSignal.timeout(12_000),
       });
       if (!res.ok) {
+        this.historyCache.set(cacheKey, { at: Date.now(), candles: [] });
         this.lastConnectionIssue = res.status === 401
           ? "Tiingo rejected the API key while requesting historical prices (HTTP 401)."
           : res.status === 403
@@ -439,7 +440,10 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       }
 
       const data: unknown = await res.json();
-      if (!Array.isArray(data)) return cached?.candles ?? [];
+      if (!Array.isArray(data)) {
+        this.historyCache.set(cacheKey, { at: Date.now(), candles: [] });
+        return [];
+      }
 
       const rows: unknown[] = data;
       const candles: MarketCandle[] = [];
@@ -481,12 +485,13 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
         (a, b) => new Date(a.time).getTime() - new Date(b.time).getTime(),
       );
 
-      // Do not cache empty results: a transient provider issue must be retryable.
-      if (candles.length > 0) {
-        this.historyCache.set(cacheKey, { at: Date.now(), candles });
-      }
+      // Cache empty results too. The signal scanner can request several timeframes
+      // every minute; without a negative cache, a denied/empty feed burns the
+      // hourly request allowance repeatedly while returning no usable candles.
+      this.historyCache.set(cacheKey, { at: Date.now(), candles });
       return candles;
     } catch (err) {
+      this.historyCache.set(cacheKey, { at: Date.now(), candles: [] });
       this.lastConnectionIssue = "Tiingo could not be reached while requesting historical prices.";
       this.statusCache = null;
       this.logger.warn(

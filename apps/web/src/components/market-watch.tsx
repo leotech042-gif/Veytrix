@@ -373,16 +373,13 @@ export function MarketWatch({
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<WatchTab>("watchlist");
   const [selectedSymbol, setSelectedSymbol] = useState("");
-  const [dailyHistory, setDailyHistory] = useState<
-    Record<string, Pick<MarketCandle, "time" | "close">[]>
-  >({});
   const [hourlyHistory, setHourlyHistory] = useState<
     Record<string, Pick<MarketCandle, "time" | "close" | "volume">[]>
   >({});
   const [historyRetry, setHistoryRetry] = useState(0);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setHistoryRetry((value) => value + 1), 60_000);
+    const timer = window.setInterval(() => setHistoryRetry((value) => value + 1), 5 * 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -468,70 +465,7 @@ export function MarketWatch({
     if (feed.status?.state !== "connected" || filtered.length === 0) return;
     let active = true;
     const missing = filtered
-      .slice(0, 40)
-      .filter((instrument) => !dailyHistory[instrument.symbol.toUpperCase()]);
-    if (missing.length === 0) return;
-
-    void (async () => {
-      const entries: (readonly [
-        string,
-        Pick<MarketCandle, "time" | "close">[],
-      ])[] = [];
-
-      // Fetch history in small batches to avoid upstream rate limits.
-      for (let index = 0; index < missing.length; index += 3) {
-        if (!active) return;
-        const batch = missing.slice(index, index + 3);
-        const batchEntries = await Promise.all(
-          batch.map(async (instrument) => {
-            try {
-              const candles = await getMarketHistory(instrument.symbol, "D1");
-              const values = candles
-                .filter(
-                  (candle) =>
-                    Number.isFinite(candle.close) && candle.close > 0,
-                )
-                .slice(-24)
-                .map((candle) => ({
-                  time: candle.time,
-                  close: candle.close,
-                }));
-              return [instrument.symbol.toUpperCase(), values] as const;
-            } catch {
-              return [
-                instrument.symbol.toUpperCase(),
-                [] as Pick<MarketCandle, "time" | "close">[],
-              ] as const;
-            }
-          }),
-        );
-        entries.push(...batchEntries);
-
-        if (index + 3 < missing.length) {
-          await new Promise((resolve) => window.setTimeout(resolve, 350));
-        }
-      }
-
-      if (!active) return;
-      setDailyHistory((current) => {
-        const next = { ...current };
-        for (const [symbol, values] of entries) {
-          if (values.length >= 2) next[symbol] = values;
-        }
-        return next;
-      });
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [dailyHistory, feed.status?.state, filtered, historyRetry]);
-
-  useEffect(() => {
-    if (feed.status?.state !== "connected" || filtered.length === 0) return;
-    let active = true;
-    const missing = filtered
-      .slice(0, 40)
+      .slice(0, 12)
       .filter((instrument) => !hourlyHistory[instrument.symbol.toUpperCase()]);
     if (missing.length === 0) return;
 
@@ -595,27 +529,16 @@ export function MarketWatch({
     ) {
       return quote.changePercent;
     }
-    const candles = dailyHistory[instrument.symbol.toUpperCase()];
+    // Tiingo FX quotes do not provide a daily percentage-change field.
+    // Derive an approximate 24h change from the available H1 candles.
+    const candles = hourlyHistory[instrument.symbol.toUpperCase()];
     if (!candles || candles.length < 2) return null;
-    const lastCandle = candles[candles.length - 1];
-    const lastStart = Date.parse(lastCandle.time);
-    const quoteTime = Date.parse(quote?.asOf ?? "");
-    const lastIsComplete =
-      Number.isFinite(lastStart) &&
-      Number.isFinite(quoteTime) &&
-      lastStart + 24 * 60 * 60_000 <= quoteTime;
-    const referenceCandle = lastIsComplete
-      ? lastCandle
-      : candles[candles.length - 2];
-    const base = referenceCandle.close;
-    const currentPrice = quote?.last ?? quote?.bid ?? quote?.ask;
-    if (
-      currentPrice === undefined ||
-      !Number.isFinite(currentPrice) ||
-      !Number.isFinite(base) ||
-      base <= 0
-    )
+    const base = candles[0].close;
+    const currentPrice =
+      quote?.last ?? quote?.bid ?? quote?.ask ?? candles[candles.length - 1].close;
+    if (!Number.isFinite(currentPrice) || !Number.isFinite(base) || base <= 0) {
       return null;
+    }
     return ((currentPrice - base) / base) * 100;
   }
 

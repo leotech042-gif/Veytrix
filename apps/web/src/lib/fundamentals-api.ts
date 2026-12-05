@@ -13,9 +13,14 @@ async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(`${apiUrl}${path}`, { cache: "no-store" });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new FundamentalsApiError(
-      `Fundamentals request failed (${response.status}).`,
-    );
+    const message =
+      typeof payload === "object" &&
+      payload !== null &&
+      "message" in payload &&
+      typeof (payload as { message?: unknown }).message === "string"
+        ? (payload as { message: string }).message
+        : `Fundamentals request failed (${response.status}).`;
+    throw new FundamentalsApiError(message);
   }
   return payload as T;
 }

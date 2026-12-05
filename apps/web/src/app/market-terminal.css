@@ -928,3 +928,43 @@
     flex: 1 1 auto;
   }
 }
+
+
+/* Compact rows retain the sparkline and volume on phones; the star stays separate. */
+@media (max-width: 640px) {
+  .vx-shell .watchlist-row,
+  .vx-shell .watchlist-compact .watchlist-row {
+    grid-template-columns: minmax(0,1fr) 28px !important;
+    column-gap: 4px;
+    padding-inline: 7px;
+  }
+  .vx-shell .watchlist-main {
+    grid-template-columns: 32px minmax(42px,1fr) 30px 42px minmax(58px,68px) !important;
+    gap: 4px;
+  }
+  .vx-shell .watchlist-spark,
+  .vx-shell .watchlist-spark.empty {
+    display: block !important;
+    width: 30px;
+    height: 22px;
+  }
+  .vx-shell .watchlist-volume {
+    display: flex !important;
+    gap: 2px;
+  }
+  .vx-shell .watchlist-volume strong { font-size: 8px; }
+  .vx-shell .watchlist-volume small { font-size: 6px; letter-spacing: 0; }
+  .vx-shell .watchlist-price > strong { font-size: 10px; }
+  .vx-shell .watchlist-star { width: 26px; min-width: 26px; }
+}
+@media (max-width: 360px) {
+  .vx-shell .watchlist-main {
+    grid-template-columns: 28px minmax(36px,1fr) 24px 34px minmax(52px,60px) !important;
+    gap: 3px;
+  }
+  .vx-shell .watchlist-spark,
+  .vx-shell .watchlist-spark.empty { width: 24px; height: 20px; }
+  .vx-shell .watchlist-volume strong { font-size: 7px; }
+  .vx-shell .watchlist-volume small { font-size: 5px; }
+  .vx-shell .watchlist-star { width: 24px; min-width: 24px; }
+}
