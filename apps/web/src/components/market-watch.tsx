@@ -218,6 +218,7 @@ const favoritesKey = "veytrix.market-favorites.v1";
 const favoritesEvent = "veytrix-market-favorites-change";
 let favoritesRaw: string | null | undefined;
 let cachedFavorites: string[] = [];
+const defaultFavorites = ["XAUUSD"];
 const emptyFavorites: string[] = [];
 
 function getFavoritesSnapshot(): string[] {
@@ -225,11 +226,11 @@ function getFavoritesSnapshot(): string[] {
     const raw = localStorage.getItem(favoritesKey);
     if (raw === favoritesRaw) return cachedFavorites;
     favoritesRaw = raw;
-    const value: unknown = raw ? JSON.parse(raw) : [];
+    const value: unknown = raw ? JSON.parse(raw) : defaultFavorites;
     cachedFavorites =
       Array.isArray(value) && value.every((item) => typeof item === "string")
         ? value
-        : [];
+        : defaultFavorites;
   } catch (error) {
     console.warn("Unable to read saved market favourites.", error);
   }
