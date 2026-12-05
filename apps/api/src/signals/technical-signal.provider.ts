@@ -110,7 +110,6 @@ export class TechnicalSignalProvider implements SignalProvider {
         );
       }
 
-      const marketOpen = isForexMarketOpen();
       const instrumentFilter = query?.instrument?.toUpperCase();
       const favorites = (query?.favorites ?? [])
         .map((s) => s.toUpperCase())
@@ -129,12 +128,6 @@ export class TechnicalSignalProvider implements SignalProvider {
       const deep = Boolean(instrumentFilter);
 
       for (const symbol of symbols) {
-        const cached = this.signalCache.get(symbol);
-        if (cached && Date.now() - cached.at < this.signalCacheMs) {
-          signals.push(cached.signal);
-          continue;
-        }
-
         const quote = quotes.find(
           (q) => q.instrument.toUpperCase() === symbol,
         );
@@ -148,6 +141,12 @@ export class TechnicalSignalProvider implements SignalProvider {
           continue;
         }
 
+        const cached = this.signalCache.get(symbol);
+        if (cached && Date.now() - cached.at < this.signalCacheMs) {
+          signals.push(cached.signal);
+          continue;
+        }
+
         const instrument =
           instruments.find((i) => i.symbol.toUpperCase() === symbol) ??
           ({
@@ -157,6 +156,9 @@ export class TechnicalSignalProvider implements SignalProvider {
             pricePrecision: 5,
           } satisfies MarketInstrument);
 
+        // Crypto trades continuously; forex/metals follow their market session.
+        const marketOpen =
+          instrument.category === "crypto" || isForexMarketOpen();
         const analysis = await this.analysePair(
           quote,
           instrument,
