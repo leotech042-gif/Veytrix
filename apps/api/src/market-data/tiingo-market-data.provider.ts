@@ -325,6 +325,7 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     }
 
     const quotes: MarketQuote[] = [];
+    let endpointFailures = 0;
     const fxSymbols = this.symbols.filter((symbol) => symbol.category !== "crypto");
     const cryptoSymbols = this.symbols.filter((symbol) => symbol.category === "crypto");
 
@@ -341,6 +342,7 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
             : response.status === 403
               ? "Tiingo FX access is forbidden (HTTP 403). Confirm FX API access is enabled on the Tiingo account."
               : `Tiingo FX quotes failed (HTTP ${response.status}).`;
+          endpointFailures += 1;
           this.statusCache = null;
           this.logger.warn(`Tiingo FX quotes HTTP ${response.status}`);
         } else {
@@ -393,6 +395,7 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
             : response.status === 403
               ? "Tiingo Crypto access is forbidden (HTTP 403). Confirm Crypto API access is enabled on the Tiingo account."
               : `Tiingo Crypto prices failed (HTTP ${response.status}).`;
+          endpointFailures += 1;
           this.statusCache = null;
           this.logger.warn(`Tiingo crypto prices HTTP ${response.status}`);
         } else {
@@ -440,6 +443,7 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       return this.useCachedQuotesOrThrow(this.lastConnectionIssue ?? "Tiingo returned no current FX or crypto prices. Check product access and market hours.");
     }
 
+    if (endpointFailures === 0) this.lastConnectionIssue = null;
     this.cachedQuotes = quotes;
     this.quotesFetchedAt = Date.now();
     return quotes;
