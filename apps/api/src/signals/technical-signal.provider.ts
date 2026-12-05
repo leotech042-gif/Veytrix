@@ -119,7 +119,8 @@ export class TechnicalSignalProvider implements SignalProvider {
       } else if (favorites.length > 0) {
         symbols = favorites.slice(0, 8);
       } else {
-        return [];
+        // A direct /signals request should scan real provider quotes by default.
+        symbols = quotes.map((quote) => quote.instrument.toUpperCase()).slice(0, 8);
       }
 
       const signals: TradingSignal[] = [];
@@ -139,7 +140,9 @@ export class TechnicalSignalProvider implements SignalProvider {
           continue;
         }
 
-        const cached = this.signalCache.get(symbol);
+        // Deep single-pair scans include M5 history; do not reuse a shallower watchlist result.
+        const cacheKey = `${symbol}:${deep ? "deep" : "watchlist"}`;
+        const cached = this.signalCache.get(cacheKey);
         if (cached && Date.now() - cached.at < this.signalCacheMs) {
           signals.push(cached.signal);
           continue;
@@ -165,7 +168,7 @@ export class TechnicalSignalProvider implements SignalProvider {
         );
 
         if (analysis) {
-          this.signalCache.set(symbol, { at: Date.now(), signal: analysis });
+          this.signalCache.set(cacheKey, { at: Date.now(), signal: analysis });
           signals.push(analysis);
         }
 
