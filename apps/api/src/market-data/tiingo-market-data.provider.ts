@@ -437,7 +437,7 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     }
 
     if (quotes.length === 0) {
-      return this.useCachedQuotesOrThrow("Tiingo did not return any current FX or crypto prices.");
+      return this.useCachedQuotesOrThrow(this.lastConnectionIssue ?? "Tiingo returned no current FX or crypto prices. Check product access and market hours.");
     }
 
     this.cachedQuotes = quotes;
@@ -504,6 +504,12 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     try {
       const res = await fetch(url);
       if (!res.ok) {
+        this.lastConnectionIssue = res.status === 401
+          ? "Tiingo rejected the API key while requesting historical prices (HTTP 401)."
+          : res.status === 403
+            ? "Tiingo denied history access for " + symbolInfo.display + " (HTTP 403). Check product permissions."
+            : "Tiingo history request failed (HTTP " + res.status + ").";
+        this.statusCache = null;
         this.logger.warn(
           `Tiingo history ${symbolInfo.ticker} ${timeframe} HTTP ${res.status}`,
         );
@@ -563,6 +569,8 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       this.historyCache.set(cacheKey, { at: Date.now(), candles });
       return candles;
     } catch (err) {
+      this.lastConnectionIssue = "Tiingo could not be reached while requesting historical prices.";
+      this.statusCache = null;
       this.logger.warn(
         `Tiingo history failed for ${symbolInfo.ticker} ${timeframe}`,
         err instanceof Error ? err.message : err,
