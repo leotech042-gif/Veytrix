@@ -417,12 +417,14 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
       startDate,
       endDate,
       resampleFreq,
-      token: this.apiKey,
     });
     const url = `${historyPath}?${historyParams.toString()}`;
 
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, {
+        headers: { Authorization: `Token ${this.apiKey}` },
+        signal: AbortSignal.timeout(12_000),
+      });
       if (!res.ok) {
         this.lastConnectionIssue = res.status === 401
           ? "Tiingo rejected the API key while requesting historical prices (HTTP 401)."
