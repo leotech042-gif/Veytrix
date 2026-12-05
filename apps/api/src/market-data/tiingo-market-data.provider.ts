@@ -296,10 +296,12 @@ export class TiingoMarketDataProvider implements MarketDataProvider {
     if (fxSymbols.length > 0) {
       const params = new URLSearchParams({
         tickers: fxSymbols.map((symbol) => symbol.ticker).join(","),
-        token: this.apiKey,
       });
       try {
-        const response = await fetch(`${this.baseUrl}/tiingo/fx/top?${params.toString()}`);
+        const response = await fetch(`${this.baseUrl}/tiingo/fx/top?${params.toString()}`, {
+          headers: { Authorization: `Token ${this.apiKey}` },
+          signal: AbortSignal.timeout(12_000),
+        });
         if (!response.ok) {
           this.lastConnectionIssue = response.status === 401
             ? "Tiingo FX rejected the API key (HTTP 401)."
