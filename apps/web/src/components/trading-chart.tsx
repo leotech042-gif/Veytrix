@@ -587,6 +587,11 @@ export function TradingChart({
 
     chart.timeScale().fitContent();
 
+    chart.subscribeClick(() => {
+      setMenuOpen(null);
+      setPickerOpen(false);
+    });
+
     chart.subscribeCrosshairMove((param) => {
       if (!param.time) {
         setHoverLegend(null);
@@ -636,6 +641,21 @@ export function TradingChart({
     document.addEventListener("fullscreenchange", sync);
     return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
+
+  // Close popups when tapping outside them (mobile + desktop).
+  useEffect(() => {
+    if (menuOpen === null && !pickerOpen) return;
+    const handler = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest(".tv-menu, .tv-symbol-pop")) return;
+      if (target.closest(".tv-chart-top, .tv-mobile-bar, .tv-mobile-tools, .tv-mobile-pill")) return;
+      setMenuOpen(null);
+      setPickerOpen(false);
+    };
+    document.addEventListener("click", handler);
+    return () => document.removeEventListener("click", handler);
+  }, [menuOpen, pickerOpen]);
 
   const toggleFullScreen = () => {
     const panel = panelRef.current;
@@ -882,6 +902,135 @@ export function TradingChart({
         </div>
       ) : null}
 
+      <div className="tv-chart-top">
+        {onToggleWatchlist ? (
+          <button
+            type="button"
+            className={"tv-wl-toggle" + (watchlistOpen ? " active" : "")}
+            onClick={onToggleWatchlist}
+            aria-label={watchlistOpen ? "Hide watchlist" : "Show watchlist"}
+          >
+            ☰
+          </button>
+        ) : null}
+        <div className="tv-symbol-wrap">
+          <button
+            type="button"
+            className="tv-symbol-button"
+            onClick={() => setPickerOpen((open) => !open)}
+            aria-expanded={pickerOpen}
+            aria-label="Change symbol"
+          >
+            <span className="tv-symbol-text">
+              <strong>{symbol || "Select"}</strong>
+              <small>{activeInstrument?.displayName}</small>
+            </span>
+            <span className="tv-symbol-caret">▾</span>
+          </button>
+          {pickerOpen ? (
+            <div className="tv-symbol-pop">
+              <label className="tv-symbol-search">
+                <span aria-hidden="true">⌕</span>
+                <input
+                  type="search"
+                  value={pickerSearch}
+                  placeholder="Search symbol or name"
+                  onChange={(event) => setPickerSearch(event.target.value)}
+                  autoFocus
+                />
+              </label>
+              <ul className="tv-symbol-list">
+                {pickerItems.map((instrument) => (
+                  <li key={instrument.symbol}>
+                    <button
+                      type="button"
+                      className={
+                        "tv-symbol-option" +
+                        (instrument.symbol === symbol ? " selected" : "")
+                      }
+                      onClick={() => setSymbol(instrument.symbol)}
+                    >
+                      <span className="tv-symbol-option-text">
+                        <strong>{instrument.symbol}</strong>
+                        <small>{instrument.displayName}</small>
+                      </span>
+                      <span
+                        className={
+                          "tv-star small" +
+                          (favorites.includes(instrument.symbol) ? " on" : "")
+                        }
+                        role="button"
+                        tabIndex={0}
+                        aria-label={
+                          favorites.includes(instrument.symbol)
+                            ? "Remove from watchlist"
+                            : "Add to watchlist"
+                        }
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          toggleFavorite(instrument.symbol);
+                        }}
+                      >
+                        {favorites.includes(instrument.symbol) ? "★" : "☆"}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+        <div className="tv-intervals">
+          {timeframes.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              className={"tv-interval" + (timeframe === item.value ? " active" : "")}
+              onClick={() => setTimeframe(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div className="tv-chart-actions">
+          <button
+            type="button"
+            className={"tv-action" + (menuOpen === "draw" ? " active" : "")}
+            onClick={() =>
+              setMenuOpen((current) => (current === "draw" ? null : "draw"))
+            }
+          >
+            ✏ <span className="tv-action-label">Draw</span>
+          </button>
+          <button
+            type="button"
+            className={"tv-action" + (menuOpen === "style" ? " active" : "")}
+            onClick={() =>
+              setMenuOpen((current) => (current === "style" ? null : "style"))
+            }
+          >
+            ✎ <span className="tv-action-label">Style</span>
+          </button>
+          <button
+            type="button"
+            className={"tv-action" + (menuOpen === "indicators" ? " active" : "")}
+            onClick={() =>
+              setMenuOpen((current) => (current === "indicators" ? null : "indicators"))
+            }
+          >
+            ƒx <span className="tv-action-label">Indicators</span>
+          </button>
+          <button
+            type="button"
+            className="tv-action"
+            onClick={toggleFullScreen}
+            aria-label={fullScreen ? "Exit full screen" : "Full screen chart"}
+          >
+            {fullScreen ? "↙" : "⛶"}
+          </button>
+        </div>
+      </div>
+
       <div className="chart-canvas-wrap">
         <div className="tv-legend">
           <span className="tv-legend-symbol">{symbol}</span>
@@ -910,7 +1059,7 @@ export function TradingChart({
 
 
         <div className="tv-watermark" aria-hidden="true">
-          <img src="/logo.svg" alt="" width={48} height={48} />
+          <img src="/logo.svg" alt="" width={56} height={56} />
           <span>VEYTRIX</span>
         </div>
 

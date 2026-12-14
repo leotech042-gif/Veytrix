@@ -85,15 +85,15 @@ const INTERVAL_BY_TIMEFRAME: Record<ChartTimeframe, string> = {
 };
 
 const LIMIT_BY_TIMEFRAME: Record<ChartTimeframe, number> = {
-  M1: 500,
-  M3: 500,
-  M5: 500,
-  M15: 500,
-  M30: 500,
-  H1: 500,
-  H4: 500,
-  D1: 500,
-  W1: 400,
+  M1: 1000,
+  M3: 1000,
+  M5: 1000,
+  M15: 1000,
+  M30: 1000,
+  H1: 1000,
+  H4: 1000,
+  D1: 1000,
+  W1: 1000,
 };
 
 function round(value: number, digits: number): number {
@@ -321,7 +321,12 @@ export class BiquoteMarketDataProvider implements MarketDataProvider {
 
     const interval = INTERVAL_BY_TIMEFRAME[timeframe];
     const limit = LIMIT_BY_TIMEFRAME[timeframe];
-    const key = `${symbol}:${interval}:${limit}`;
+    // Request the widest available window (up to 5 years back) so charts show
+    // as much history as Biquote can provide.
+    const from = new Date();
+    from.setFullYear(from.getFullYear() - 5);
+    const fromIso = from.toISOString();
+    const key = `${symbol}:${interval}:${limit}:${fromIso.slice(0, 10)}`;
     const cached = this.historyCache.get(key);
     if (cached && Date.now() - cached.at < HISTORY_CACHE_MS) return cached.candles;
 
@@ -329,6 +334,7 @@ export class BiquoteMarketDataProvider implements MarketDataProvider {
     const url = new URL(`${this.baseUrl}/api/${encodeURIComponent(symbol)}/ohlc`);
     url.searchParams.set("interval", interval);
     url.searchParams.set("limit", String(limit));
+    url.searchParams.set("from", fromIso);
 
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });

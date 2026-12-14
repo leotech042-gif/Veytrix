@@ -378,9 +378,21 @@ export function useNotifications(): NotificationsContextValue {
 export function NotificationBell() {
   const { unread, open, setOpen, items, markAllRead, markRead, clearAll, live } =
     useNotifications();
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (target && rootRef.current && rootRef.current.contains(target)) return;
+      setOpen(false);
+    };
+    document.addEventListener("click", handler);
+    return () => document.removeEventListener("click", handler);
+  }, [open, setOpen]);
 
   return (
-    <div className="notif-root">
+    <div className="notif-root" ref={rootRef}>
       <button
         type="button"
         className="icon-button notif-bell"

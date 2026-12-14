@@ -511,11 +511,11 @@
   overflow: hidden;
 }
 .tv-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.tv-watermark { position: absolute; top: 10px; left: 10px; z-index: 2; display: flex; align-items: center; gap: 6px; opacity: 0.12; pointer-events: none; }
+.tv-watermark { position: absolute; bottom: 12px; left: 12px; z-index: 2; display: flex; align-items: center; gap: 8px; opacity: 0.32; pointer-events: none; }
 .tv-watermark img { filter: grayscale(1); }
-.tv-watermark span { font-size: 13px; font-weight: 800; letter-spacing: 0.18em; color: var(--text); }
+.tv-watermark span { font-size: 15px; font-weight: 800; letter-spacing: 0.18em; color: var(--text); }
 
-/* Phone chrome: left tool rail and floating bottom bar. */
+/* Tool rail and mobile bottom bar are phone-only. */
 .tv-tools-rail,
 .tv-mobile-bar { display: none; }
 
@@ -671,9 +671,7 @@
   .tv-terminal { border-radius: 10px; }
 
   /* The phone shows the chart first; the drawer is opt-in. */
-  .tv-chart-top .tv-intervals,
-  .tv-chart-top .tv-chart-actions { display: none; }
-  .tv-chart-top { padding: 5px 6px; }
+  .tv-chart-top { display: none; }
   .tv-chart-foot { display: none; }
 
   .tv-tools-rail {
@@ -782,6 +780,7 @@
   /* Keep the last pane clear of the floating bar. */
   .tv-canvas { bottom: 56px; }
   .tv-legend { left: 46px; top: 8px; max-width: calc(100% - 60px); }
+  .tv-watermark { bottom: 62px; }
   .tv-menu {
     position: fixed;
     left: 8px;
