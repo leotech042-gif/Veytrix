@@ -25,6 +25,7 @@ export class MacroBiasService {
   private inFlight: Promise<NewsBiasSnapshot> | null = null;
 
   constructor(
+    @Inject(BiquoteNewsProvider)
     private readonly news: BiquoteNewsProvider,
     @Inject(FUNDAMENTALS_PROVIDER)
     private readonly calendar: FundamentalsProvider,
