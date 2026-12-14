@@ -9,9 +9,9 @@ export type MarketSocketMessage =
   | { type: "status"; state: string; provider: string | null; message: string };
 
 function wsBaseUrl(): string {
-  const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+  const api = (process.env.NEXT_PUBLIC_API_URL ?? "/api").replace(/\/+$/, "");
   // Strip trailing /api → base host, then use ws scheme
-  const base = api.replace(/\/api\/?$/, "");
+  const base = api.replace(/\/api$/, "");
   if (base.startsWith("https://")) return base.replace(/^https/, "wss");
   if (base.startsWith("http://")) return base.replace(/^http/, "ws");
   // relative or empty — use current origin

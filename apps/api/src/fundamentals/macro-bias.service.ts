@@ -93,9 +93,11 @@ export class MacroBiasService {
     }
 
     for (const event of events) {
-      if (event.actual === null || event.currencyBias === "pending" || event.currencyBias === "neutral") continue;
+      if (event.currencyBias === "pending" || event.currencyBias === "neutral") continue;
       if (!MAJOR_CURRENCIES.has(event.currency)) continue;
-      const weight = IMPACT_WEIGHT[event.impact] ?? 0.5;
+      const future = event.actual === null;
+      const baseWeight = IMPACT_WEIGHT[event.impact] ?? 0.5;
+      const weight = baseWeight * (future ? 0.6 : 1);
       const direction = event.currencyBias === "bullish" ? 1 : -1;
       add(event.currency, direction * weight, 1);
     }

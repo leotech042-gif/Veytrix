@@ -19,7 +19,7 @@ export class MarketDataApiError extends Error {
   }
 }
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? "/api").replace(/\/+$/, "");
 
 const categories = new Set([
   "forex",

@@ -133,7 +133,8 @@ export class BiquoteCalendarProvider implements FundamentalsProvider {
     const estimate = this.num(row.forecast);
     const previous = this.num(row.revisedPrevious ?? row.previous);
     const surprise = actual !== null && estimate !== null ? actual - estimate : null;
-    const currencyBias = this.biasFor(name, surprise, actual, estimate, impact);
+    const forecastSurprise = estimate !== null && previous !== null ? estimate - previous : null;
+    const currencyBias = this.biasFor(name, surprise, actual, estimate, previous, forecastSurprise, impact);
     const affectedPairs = this.expandPairs(currency, currencyBias, name);
 
     const unit = typeof row.unit === "string" && row.unit.trim() ? row.unit.trim() : undefined;
@@ -145,11 +146,15 @@ export class BiquoteCalendarProvider implements FundamentalsProvider {
     if (estimate !== null) parts.push(`Forecast ${estimate}.`);
     if (previous !== null) parts.push(`Previous ${previous}.`);
     if (surprise !== null) parts.push(`Surprise ${surprise > 0 ? "+" : ""}${surprise.toFixed(2)}.`);
-    parts.push(
-      currencyBias === "pending"
-        ? "Figures not released yet — bias pending."
-        : `${currency} bias: ${currencyBias} from this print.`,
-    );
+    if (currencyBias === "pending") {
+      parts.push("Figures not released yet — bias pending.");
+    } else if (actual === null && estimate !== null && previous !== null) {
+      parts.push(
+        `Forecast ${estimate} vs previous ${previous} → ${currency} leans ${currencyBias} (future news bias).`,
+      );
+    } else {
+      parts.push(`${currency} bias: ${currencyBias} from this print.`);
+    }
     if (timeMode !== "exact") parts.push("Exact release time is not confirmed by the provider.");
     if (impact === "high") parts.push("High-impact release — expect elevated volatility.");
 
@@ -191,13 +196,27 @@ export class BiquoteCalendarProvider implements FundamentalsProvider {
     surprise: number | null,
     actual: number | null,
     estimate: number | null,
+    previous: number | null,
+    forecastSurprise: number | null,
     impact: EconomicImpact,
   ): FundDirection {
-    if (actual === null || estimate === null || surprise === null) return "pending";
-    if (Math.abs(surprise) < 1e-9) return "neutral";
-    const inverse = /unemployment|jobless|claims|layoffs/i.test(name);
-    if (impact === "low" && Math.abs(surprise) < 0.05) return "neutral";
-    return inverse ? (surprise > 0 ? "bearish" : "bullish") : surprise > 0 ? "bullish" : "bearish";
+    // Released print: score actual vs forecast.
+    if (actual !== null && estimate !== null && surprise !== null) {
+      if (Math.abs(surprise) < 1e-9) return "neutral";
+      const inverse = /unemployment|jobless|claims|layoffs/i.test(name);
+      if (impact === "low" && Math.abs(surprise) < 0.05) return "neutral";
+      return inverse ? (surprise > 0 ? "bearish" : "bullish") : surprise > 0 ? "bullish" : "bearish";
+    }
+    // Future event: lean from forecast vs previous.
+    if (estimate !== null && previous !== null && forecastSurprise !== null) {
+      if (Math.abs(forecastSurprise) < 1e-9) return "neutral";
+      const inverse = /unemployment|jobless|claims|layoffs/i.test(name);
+      if (impact === "low" && Math.abs(forecastSurprise) < 0.05) return "neutral";
+      return inverse
+        ? forecastSurprise > 0 ? "bearish" : "bullish"
+        : forecastSurprise > 0 ? "bullish" : "bearish";
+    }
+    return "pending";
   }
 
   private expandPairs(currency: string, bias: FundDirection, eventName: string): EconomicEvent["affectedPairs"] {

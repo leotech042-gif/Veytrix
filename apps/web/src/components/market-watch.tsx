@@ -221,7 +221,14 @@ const favoritesKey = "veytrix.market-favorites.v1";
 const favoritesEvent = "veytrix-market-favorites-change";
 let favoritesRaw: string | null | undefined;
 let cachedFavorites: string[] = [];
-const defaultFavorites = ["XAUUSD"];
+const defaultFavorites = [
+  "XAUUSD",
+  "XAGUSD",
+  "EURUSD",
+  "GBPUSD",
+  "USDJPY",
+  "BTCUSD",
+];
 const emptyFavorites: string[] = [];
 
 function getFavoritesSnapshot(): string[] {
@@ -329,7 +336,7 @@ function WatchAssetMark({
   );
 }
 
-function WatchPairMark({ instrument }: { instrument: MarketInstrument }) {
+export function WatchPairMark({ instrument }: { instrument: MarketInstrument }) {
   const symbol = instrument.symbol.toUpperCase();
   const base = symbol.slice(0, 3);
   const quote = symbol.length >= 6 ? symbol.slice(3, 6) : "";

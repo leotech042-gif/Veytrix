@@ -67,7 +67,6 @@ export function SignalsPage() {
   const [filter, setFilter] = useState<"all" | "setup" | "bias">("all");
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
-  const [expandedBiasIds, setExpandedBiasIds] = useState<string[]>([]);
   const [scanError, setScanError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -337,41 +336,48 @@ export function SignalsPage() {
           );
         })}
 
-      {showBias && biases.length > 0 && (
-        <div className="sig-bias-block">
-          <p className="sig-bias-note">Directional bias (structure + context)</p>
-          {biases.map((b) => {
-            const open = expandedBiasIds.includes(b.id);
-            const tech = extraField(b, "technicalExplanation") ?? extraField(b, "explanation");
-            const fund = extraField(b, "fundamentalExplanation");
-            return (
-              <div key={b.id} className="sig-bias-row">
-                <button
-                  type="button"
-                  className="sig-bias-toggle"
-                  onClick={() =>
-                    setExpandedBiasIds((ids) =>
-                      open ? ids.filter((x) => x !== b.id) : [...ids, b.id],
-                    )
-                  }
-                >
-                  <strong>{b.instrument}</strong>
-                  <span className={`news-pair-bias ${b.direction}`}>{b.direction}</span>
-                  <span>{b.confidence}%</span>
-                  <span>{open ? "▾" : "›"}</span>
-                </button>
-                {open && (
-                  <div className="sig-bias-body">
-                    <p>{b.summary}</p>
-                    {tech && <p className="vx-sig-explain">{tech}</p>}
-                    {fund && <p className="vx-sig-explain fund">Fund: {fund}</p>}
-                  </div>
-                )}
+      {showBias &&
+        biases.map((b) => {
+          const isBuy = b.direction === "bullish";
+          const isSell = b.direction === "bearish";
+          const tech = extraField(b, "technicalExplanation") ?? extraField(b, "explanation");
+          const fund = extraField(b, "fundamentalExplanation");
+          return (
+            <article
+              key={b.id}
+              className={`vx-sig-card ${isBuy ? "buy" : isSell ? "sell" : "neutral"}`}
+            >
+              <div className="vx-sig-head">
+                <span className="vx-sig-kind">
+                  <span className="vx-sig-dot" />
+                  BIAS · {b.timeframe}
+                </span>
+                <span className="vx-sig-status">BIAS</span>
               </div>
-            );
-          })}
-        </div>
-      )}
+
+              <div className="vx-sig-title">
+                <strong>{b.instrument}</strong>
+                <span className={`vx-sig-dir ${isBuy ? "buy" : isSell ? "sell" : "bias"}`}>
+                  {isSell ? "↓ " : isBuy ? "↑ " : ""}
+                  {b.direction.toUpperCase()}
+                </span>
+              </div>
+
+              {b.summary && <p className="vx-sig-summary">{b.summary}</p>}
+              {tech && tech !== b.summary && (
+                <p className="vx-sig-explain">{tech}</p>
+              )}
+              {fund && <p className="vx-sig-explain fund">Fund: {fund}</p>}
+
+              <div className="vx-sig-grid">
+                <div>
+                  <span>Confidence</span>
+                  <strong>{b.confidence}%</strong>
+                </div>
+              </div>
+            </article>
+          );
+        })}
     </div>
   );
 }

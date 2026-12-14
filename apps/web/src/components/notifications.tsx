@@ -47,15 +47,22 @@ const STORAGE_KEY = "veytrix.notifications.v1";
 const SEEN_KEY = "veytrix.notifications.seen.v1";
 
 function apiBase(): string {
-  return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+  return (process.env.NEXT_PUBLIC_API_URL ?? "/api").replace(/\/+$/, "");
 }
 
 function wsAlertsUrl(): string {
-  const base = apiBase().replace(/\/api\/?$/, "");
+  const base = apiBase().replace(/\/api$/, "");
   if (base.startsWith("https://")) {
     return base.replace(/^https/, "wss") + "/ws/alerts";
   }
-  return base.replace(/^http/, "ws") + "/ws/alerts";
+  if (base.startsWith("http://")) {
+    return base.replace(/^http/, "ws") + "/ws/alerts";
+  }
+  if (typeof window !== "undefined") {
+    const proto = window.location.protocol === "https:" ? "wss" : "ws";
+    return `${proto}://${window.location.host}${base}/ws/alerts`;
+  }
+  return "ws://localhost:4000/ws/alerts";
 }
 
 function loadStored(): AppNotification[] {

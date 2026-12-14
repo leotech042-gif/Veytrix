@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { ThemePreference } from "./theme-provider";
 import { useHydrated, usePreferences } from "./theme-provider";
 import { MarketWatch, useMarketFeed } from "./market-watch";
-import { TradingChart } from "./trading-chart";
+import { ChartTerminal } from "./chart-terminal";
 import { SignalsPage } from "./signals-page";
 import { FundamentalsPage } from "./fundamentals-page";
 import { Dashboard } from "./dashboard";
@@ -39,14 +39,15 @@ export function SectionPage({
 
 function MarketsSection() {
   const feed = useMarketFeed();
-  return <MarketWatch feed={feed} />;
+  return (
+    <div className="markets-screen-wrap">
+      <MarketWatch feed={feed} />
+    </div>
+  );
 }
 
 function ChartsSection({ symbol }: { symbol: string }) {
-  const feed = useMarketFeed();
-  return (
-    <TradingChart instruments={feed.instruments} initialInstrument={symbol} />
-  );
+  return <ChartTerminal initialSymbol={symbol} />;
 }
 
 function SettingsPage() {

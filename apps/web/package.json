@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@veytrix/shared": "workspace:*",
+    "lightweight-charts": "^5.4.0",
+    "lightweight-charts-drawing": "^0.11.2",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0"
