@@ -248,9 +248,6 @@ export function SignalsPage() {
           const isBuy = signal.direction === "bullish";
           const isSell = signal.direction === "bearish";
           const dir = isBuy ? "BUY" : isSell ? "SELL" : "BIAS";
-          const closed =
-            typeof signal.summary === "string" &&
-            signal.summary.toLowerCase().includes("market closed");
           const executionState =
             (extraField(signal, "orderStatus") ?? extraField(signal, "executionStatus") ?? "").toLowerCase();
           const filled = executionState === "filled";
@@ -272,7 +269,7 @@ export function SignalsPage() {
                   SETUP · {signal.timeframe}
                 </span>
                 <span className={`vx-sig-status${closed ? " closed" : ""}`}>
-                  {closed ? "CLOSED" : setupStatus}
+                  {setupStatus}
                 </span>
               </div>
 
@@ -289,7 +286,7 @@ export function SignalsPage() {
                 <p className="vx-sig-explain">{tech}</p>
               )}
               {fund && <p className="vx-sig-explain fund">Fund: {fund}</p>}
-              {!filled && !closed && (
+              {!filled && (
                 <p className="vx-sig-explain">Pending entry · awaiting execution confirmation.</p>
               )}
 
