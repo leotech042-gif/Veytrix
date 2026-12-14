@@ -186,8 +186,6 @@ export function SignalsPage() {
 
   return (
     <div className="sig-screen">
-      <BiasBoard />
-
       <div className="sig-toolbar">
         <input
           type="search"
@@ -250,9 +248,10 @@ export function SignalsPage() {
           const isBuy = signal.direction === "bullish";
           const isSell = signal.direction === "bearish";
           const dir = isBuy ? "BUY" : isSell ? "SELL" : "BIAS";
-          const closed =
-            typeof signal.summary === "string" &&
-            signal.summary.toLowerCase().includes("market closed");
+          const executionState =
+            (extraField(signal, "orderStatus") ?? extraField(signal, "executionStatus") ?? "").toLowerCase();
+          const filled = executionState === "filled";
+          const setupStatus = filled ? `FILLED ${dir}` : `PENDING ${dir}`;
           const tp1 = signal.takeProfit1 ?? signal.takeProfit;
           const tp2 = signal.takeProfit2;
           const tp3 = signal.takeProfit3 ?? signal.takeProfit;
@@ -270,7 +269,7 @@ export function SignalsPage() {
                   SETUP · {signal.timeframe}
                 </span>
                 <span className={`vx-sig-status${closed ? " closed" : ""}`}>
-                  {closed ? "CLOSED" : "ACTIVE"}
+                  {setupStatus}
                 </span>
               </div>
 
@@ -287,6 +286,9 @@ export function SignalsPage() {
                 <p className="vx-sig-explain">{tech}</p>
               )}
               {fund && <p className="vx-sig-explain fund">Fund: {fund}</p>}
+              {!filled && (
+                <p className="vx-sig-explain">Pending entry · awaiting execution confirmation.</p>
+              )}
 
               <div className="vx-sig-grid">
                 <div>
@@ -336,48 +338,7 @@ export function SignalsPage() {
           );
         })}
 
-      {showBias &&
-        biases.map((b) => {
-          const isBuy = b.direction === "bullish";
-          const isSell = b.direction === "bearish";
-          const tech = extraField(b, "technicalExplanation") ?? extraField(b, "explanation");
-          const fund = extraField(b, "fundamentalExplanation");
-          return (
-            <article
-              key={b.id}
-              className={`vx-sig-card ${isBuy ? "buy" : isSell ? "sell" : "neutral"}`}
-            >
-              <div className="vx-sig-head">
-                <span className="vx-sig-kind">
-                  <span className="vx-sig-dot" />
-                  BIAS · {b.timeframe}
-                </span>
-                <span className="vx-sig-status">BIAS</span>
-              </div>
-
-              <div className="vx-sig-title">
-                <strong>{b.instrument}</strong>
-                <span className={`vx-sig-dir ${isBuy ? "buy" : isSell ? "sell" : "bias"}`}>
-                  {isSell ? "↓ " : isBuy ? "↑ " : ""}
-                  {b.direction.toUpperCase()}
-                </span>
-              </div>
-
-              {b.summary && <p className="vx-sig-summary">{b.summary}</p>}
-              {tech && tech !== b.summary && (
-                <p className="vx-sig-explain">{tech}</p>
-              )}
-              {fund && <p className="vx-sig-explain fund">Fund: {fund}</p>}
-
-              <div className="vx-sig-grid">
-                <div>
-                  <span>Confidence</span>
-                  <strong>{b.confidence}%</strong>
-                </div>
-              </div>
-            </article>
-          );
-        })}
+      {showBias && <BiasBoard query={q} />}
     </div>
   );
 }
@@ -392,7 +353,8 @@ const BOARD_TABS = [
 ] as const;
 
 /** Directional bias for every Biquote instrument. */
-function BiasBoard() {
+function BiasBoard({ query }: { query: string }) {
+  const { favorites } = useMarketFavorites();
   const [rows, setRows] = useState<TradingSignal[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -428,9 +390,20 @@ function BiasBoard() {
     };
   }, []);
 
-  const filtered = tab === "all"
-    ? rows
-    : rows.filter((row) => (row.tags ?? []).includes(tab));
+  const watchlistRows = favorites
+    .map((symbol) => rows.find((row) => row.instrument.toUpperCase() === symbol.toUpperCase()))
+    .filter((row): row is TradingSignal => Boolean(row));
+  const categoryRows = tab === "all"
+    ? watchlistRows
+    : watchlistRows.filter((row) => (row.tags ?? []).includes(tab));
+  const needle = query.trim().toLowerCase();
+  const filtered = categoryRows.filter((row) =>
+    !needle ||
+    row.instrument.toLowerCase().includes(needle) ||
+    row.summary.toLowerCase().includes(needle) ||
+    (row.technicalExplanation ?? "").toLowerCase().includes(needle) ||
+    (row.fundamentalExplanation ?? "").toLowerCase().includes(needle)
+  );
   const visible = showAll ? filtered : filtered.slice(0, 60);
   const up = filtered.filter((row) => row.direction === "bullish").length;
   const down = filtered.filter((row) => row.direction === "bearish").length;
@@ -442,7 +415,7 @@ function BiasBoard() {
   return (
     <section className="sig-bias-block" aria-label="Directional bias board">
       <p className="sig-bias-note">
-        Directional bias · {filtered.length} instruments · {up} bullish · {down} bearish
+        DIRECTIONAL BIAS · WATCHLIST · {filtered.length} instruments · {up} bullish · {down} bearish
       </p>
       <div className="sig-filters">
         {BOARD_TABS.map((item) => (
@@ -456,19 +429,37 @@ function BiasBoard() {
           </button>
         ))}
       </div>
-      {filtered.length === 0 ? (
-        <div className="home-empty">No instruments in this category right now.</div>
+      {favorites.length === 0 ? (
+        <div className="home-empty">Add instruments to your Market Watch favourites to see their directional bias here.</div>
+      ) : filtered.length === 0 ? (
+        <div className="home-empty">No watchlist bias matches this filter or search.</div>
       ) : (
         <div className="news-pair-list">
-          {visible.map((row) => (
-            <div key={row.id} className="news-pair-row">
-              <strong>{row.instrument}</strong>
-              <span className={`news-pair-bias ${row.direction}`}>
-                {row.direction}
-              </span>
-              <span>{row.confidence}%</span>
-            </div>
-          ))}
+          {visible.map((row) => {
+            const tech = row.technicalExplanation?.trim();
+            const fund = row.fundamentalExplanation?.trim();
+            const isBuy = row.direction === "bullish";
+            const isSell = row.direction === "bearish";
+            return (
+              <article key={row.id} className={`vx-sig-card ${isBuy ? "buy" : isSell ? "sell" : "neutral"}`}>
+                <div className="vx-sig-head">
+                  <span className="vx-sig-kind">BIAS · {row.timeframe}</span>
+                  <span className={`news-pair-bias ${row.direction}`}>{row.direction.toUpperCase()}</span>
+                </div>
+                <div className="vx-sig-title">
+                  <strong>{row.instrument}</strong>
+                  <span className={`vx-sig-dir ${isBuy ? "buy" : isSell ? "sell" : "bias"}`}>{row.confidence}% confidence</span>
+                </div>
+                <details className="sig-bias-details">
+                  <summary>Why this bias?</summary>
+                  <p className="vx-sig-summary">{row.summary}</p>
+                  {tech && tech !== row.summary && <p className="vx-sig-explain">{tech}</p>}
+                  {fund && <p className="vx-sig-explain fund">Fundamental context: {fund}</p>}
+                  {!tech && !fund && <p className="vx-sig-explain">The current analysis did not return additional explanation for this instrument.</p>}
+                </details>
+              </article>
+            );
+          })}
         </div>
       )}
       {filtered.length > visible.length ? (
