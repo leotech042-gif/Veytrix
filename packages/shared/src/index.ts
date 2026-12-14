@@ -9,6 +9,9 @@ export type MarketCategory =
 
 export type ChartTimeframe = "M1" | "M3" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1" | "W1";
 
+/** Session state reported by the market-data feed. */
+export type MarketSessionState = "open" | "closed" | "unknown";
+
 export interface MarketInstrument {
   symbol: string;
   displayName: string;
@@ -28,6 +31,8 @@ export interface MarketQuote {
   change?: number;
   changePercent?: number;
   delayed?: boolean;
+  /** "open" or "closed" as reported by the provider. */
+  marketState?: MarketSessionState;
 }
 
 export interface MarketCandle {
@@ -104,6 +109,34 @@ export interface MarketNewsArticle {
   url: string;
   image?: string;
   related?: string;
+  /** Directional lean of the headline for its main affected asset. */
+  bias?: FundDirection;
+  /** Short explanation of why the headline leans that way. */
+  analysis?: string;
+  /** Assets or currencies the headline is scored against. */
+  impacts?: string[];
+  affectedPairs?: AffectedPair[];
+  impact?: EconomicImpact;
+}
+
+/** Aggregate bias produced from news headlines and macro releases. */
+export interface CurrencyBias {
+  currency: string;
+  bias: FundDirection;
+  score: number;
+  headlines: number;
+  note: string;
+}
+
+export interface NewsBiasSnapshot {
+  generatedAt: string;
+  provider: string;
+  articles: number;
+  events: number;
+  riskMode: "risk-on" | "risk-off" | "mixed";
+  currencies: CurrencyBias[];
+  pairs: AffectedPair[];
+  summary: string;
 }
 
 export type SignalDirection = "bullish" | "bearish" | "neutral";
@@ -136,4 +169,5 @@ export interface TradingSignal {
   tags?: string[];
   marketOpen?: boolean;
   leanScore?: number;
+  marketState?: MarketSessionState;
 }

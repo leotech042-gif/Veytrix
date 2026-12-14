@@ -1,6 +1,13 @@
 import { Inject, Injectable } from "@nestjs/common";
-import type { EconomicEvent, FundamentalsStatus, MarketNewsArticle, MarketNewsCategory } from "@veytrix/shared";
-import { TiingoNewsProvider } from "./tiingo-news.provider";
+import type {
+  EconomicEvent,
+  FundamentalsStatus,
+  MarketNewsArticle,
+  MarketNewsCategory,
+  NewsBiasSnapshot,
+} from "@veytrix/shared";
+import { BiquoteNewsProvider } from "./biquote-news.provider";
+import { MacroBiasService } from "./macro-bias.service";
 import {
   FUNDAMENTALS_PROVIDER,
   type FundamentalsProvider,
@@ -11,7 +18,8 @@ export class FundamentalsService {
   constructor(
     @Inject(FUNDAMENTALS_PROVIDER)
     private readonly provider: FundamentalsProvider,
-    private readonly tiingoNews: TiingoNewsProvider,
+    private readonly newsProvider: BiquoteNewsProvider,
+    private readonly macroBias: MacroBiasService,
   ) {}
 
   getStatus(): FundamentalsStatus | Promise<FundamentalsStatus> {
@@ -23,6 +31,10 @@ export class FundamentalsService {
   }
 
   getNews(category: MarketNewsCategory): Promise<readonly MarketNewsArticle[]> {
-    return this.tiingoNews.getNews(category);
+    return this.newsProvider.getNews(category);
+  }
+
+  getNewsBias(): Promise<NewsBiasSnapshot> {
+    return this.macroBias.getSnapshot();
   }
 }

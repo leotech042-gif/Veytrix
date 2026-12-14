@@ -1,8 +1,18 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { EconomicEvent, FundamentalsStatus, MarketNewsArticle } from "@veytrix/shared";
-import { getEconomicCalendar, getFinancialNews, getFundamentalsStatus } from "@/lib/fundamentals-api";
+import type {
+  EconomicEvent,
+  FundamentalsStatus,
+  MarketNewsArticle,
+  NewsBiasSnapshot,
+} from "@veytrix/shared";
+import {
+  getEconomicCalendar,
+  getFinancialNews,
+  getFundamentalsStatus,
+  getNewsBias,
+} from "@/lib/fundamentals-api";
 
 const CURRENCY_FLAG: Record<string, string> = {
   USD: "🇺🇸", EUR: "🇪🇺", GBP: "🇬🇧", JPY: "🇯🇵", AUD: "🇦🇺",
@@ -53,6 +63,7 @@ export function FundamentalsPage() {
   const [news, setNews] = useState<MarketNewsArticle[]>([]);
   const [newsLoading, setNewsLoading] = useState(true);
   const [newsError, setNewsError] = useState<string | null>(null);
+  const [newsBias, setNewsBias] = useState<NewsBiasSnapshot | null>(null);
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const [view, setView] = useState<"calendar" | "news">("calendar");
   const [loading, setLoading] = useState(true);
@@ -115,6 +126,20 @@ export function FundamentalsPage() {
       })
       .finally(() => {
         if (!cancelled) setNewsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getNewsBias()
+      .then((snapshot) => {
+        if (!cancelled) setNewsBias(snapshot);
+      })
+      .catch(() => {
+        if (!cancelled) setNewsBias(null);
       });
     return () => {
       cancelled = true;
@@ -198,8 +223,18 @@ export function FundamentalsPage() {
       <div className="news-screen">
         {viewTabs}
         <div className="news-toolbar">
-          <span className="news-count">{news.length} headlines (in-app)</span>
+          <span className="news-count">{news.length} headlines analysed</span>
         </div>
+        {newsBias ? (
+          <div className="news-bias-pill">
+            Tone: <strong>{newsBias.riskMode}</strong>
+            {newsBias.currencies.filter((c) => c.bias !== "neutral").slice(0, 4).map((c) => (
+              <span key={c.currency} className={`news-pair-bias ${c.bias}`}>
+                {c.currency} {c.bias}
+              </span>
+            ))}
+          </div>
+        ) : null}
         {newsLoading ? <div className="home-empty">Loading headlines…</div> : null}
         {newsError ? <div className="home-empty">{newsError}</div> : null}
         {!newsLoading && !newsError && news.length === 0 ? (
@@ -227,8 +262,16 @@ export function FundamentalsPage() {
                     Shown in-app only. Use Calendar for event bias and affected pairs.
                   </span>
                 )}
+                {article.bias ? (
+                  <span className={`news-pair-bias ${article.bias}`}>
+                    News bias: {article.bias}
+                  </span>
+                ) : null}
+                {article.analysis ? (
+                  <span className="news-article-summary">{article.analysis}</span>
+                ) : null}
                 {article.related ? (
-                  <span className="news-article-related">Pairs: {article.related}</span>
+                  <span className="news-article-related">Affects: {article.related}</span>
                 ) : null}
                 <a
                   className="news-article-link"

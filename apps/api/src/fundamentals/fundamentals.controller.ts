@@ -29,4 +29,10 @@ export class FundamentalsController {
     }
     return this.fundamentals.getNews(category as MarketNewsCategory);
   }
+
+  /** Aggregated directional bias from scored headlines and released macro data. */
+  @Get("bias")
+  getBias() {
+    return this.fundamentals.getNewsBias();
+  }
 }

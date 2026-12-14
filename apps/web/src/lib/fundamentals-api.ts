@@ -1,4 +1,10 @@
-import type { EconomicEvent, FundamentalsStatus, MarketNewsArticle, MarketNewsCategory } from "@veytrix/shared";
+import type {
+  EconomicEvent,
+  FundamentalsStatus,
+  MarketNewsArticle,
+  MarketNewsCategory,
+  NewsBiasSnapshot,
+} from "@veytrix/shared";
 
 export class FundamentalsApiError extends Error {
   constructor(message: string) {
@@ -47,4 +53,9 @@ export function getFinancialNews(
 ): Promise<MarketNewsArticle[]> {
   const q = new URLSearchParams({ category });
   return getJson<MarketNewsArticle[]>(`/fundamentals/news?${q.toString()}`);
+}
+
+/** Aggregate directional bias from scored headlines and released macro data. */
+export function getNewsBias(): Promise<NewsBiasSnapshot> {
+  return getJson<NewsBiasSnapshot>("/fundamentals/bias");
 }

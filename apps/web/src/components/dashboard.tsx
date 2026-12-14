@@ -56,7 +56,7 @@ export function Dashboard() {
               ? feed.status?.delayed
                 ? "Delayed quotes"
                 : "Live · real data"
-              : "Start API + set TIINGO_API_KEY"}
+              : "Start the API to load live quotes"}
           </span>
         </div>
         <div className="feed-status-stats">

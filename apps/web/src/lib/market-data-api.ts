@@ -175,11 +175,13 @@ export function getSignalStatus(): Promise<SignalProviderStatus> {
 export type GetSignalsOptions = {
   instrument?: string;
   favorites?: string[];
+  limit?: number;
 };
 
 export function getSignals(options?: {
   instrument?: string;
   favorites?: string[];
+  limit?: number;
 }): Promise<TradingSignal[]> {
   const params = new URLSearchParams();
   if (options?.instrument?.trim()) {
@@ -194,6 +196,7 @@ export function getSignals(options?: {
         .join(","),
     );
   }
+  if (options?.limit) params.set("limit", String(options.limit));
   const qs = params.toString();
   const path = qs ? `/signals?${qs}` : "/signals";
 
@@ -203,4 +206,17 @@ export function getSignals(options?: {
     }
     return value as TradingSignal[];
   });
+}
+
+/** Directional bias for every quoted instrument. */
+export function getSignalBiasBoard(limit = 250): Promise<TradingSignal[]> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  return getJson<unknown>(`/signals/bias-board?${params.toString()}`).then(
+    (value) => {
+      if (!Array.isArray(value)) {
+        throw new SignalsApiError("Invalid bias board response.");
+      }
+      return value as TradingSignal[];
+    },
+  );
 }

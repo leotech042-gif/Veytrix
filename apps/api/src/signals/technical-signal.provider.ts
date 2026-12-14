@@ -1,9 +1,16 @@
-import { Inject, Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
+import {
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import type {
   ChartTimeframe,
   MarketCandle,
   MarketInstrument,
   MarketQuote,
+  NewsBiasSnapshot,
   SignalDirection,
   SignalProviderStatus,
   TradingSignal,
@@ -13,6 +20,14 @@ import {
   MARKET_DATA_PROVIDER,
   type MarketDataProvider,
 } from "../market-data/market-data-provider";
+import { MacroBiasService } from "../fundamentals/macro-bias.service";
+
+/** Preferred scan order: majors and gold first, then the rest. */
+const MAJOR_ORDER = [
+  "XAUUSD", "XAGUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD",
+  "USDCAD", "USDCHF", "NZDUSD", "EURGBP", "EURJPY", "GBPJPY",
+  "USDCNH", "USOIL", "BTCUSD", "ETHUSD", "US500", "US30", "USTEC", "DE30",
+];
 
 /** Forex open roughly Sun 22:00 UTC → Fri 22:00 UTC */
 function isForexMarketOpen(now = new Date()): boolean {
@@ -60,7 +75,101 @@ export class TechnicalSignalProvider implements SignalProvider {
   constructor(
     @Inject(MARKET_DATA_PROVIDER)
     private readonly marketData: MarketDataProvider,
+    @Optional()
+    private readonly macroBias?: MacroBiasService,
   ) {}
+
+  private prioritise(symbols: string[]): string[] {
+    const rank = new Map(MAJOR_ORDER.map((symbol, index) => [symbol, index]));
+    return [...new Set(symbols)].sort((a, b) => {
+      const aRank = rank.get(a.toUpperCase()) ?? Number.MAX_SAFE_INTEGER;
+      const bRank = rank.get(b.toUpperCase()) ?? Number.MAX_SAFE_INTEGER;
+      if (aRank !== bRank) return aRank - bRank;
+      return a.localeCompare(b);
+    });
+  }
+
+  /**
+   * Directional bias for every quoted instrument, from live session data.
+   * Cheap enough to cover the whole Biquote universe on every request.
+   */
+  async getBiasBoard(limit = 250): Promise<readonly TradingSignal[]> {
+    const quotes = (await this.marketData.getQuotes()) as MarketQuote[];
+    const instruments = this.marketData.getInstruments
+      ? ((await this.marketData.getInstruments()) as MarketInstrument[])
+      : [];
+    const categoryBy = new Map(
+      instruments.map((item) => [item.symbol.toUpperCase(), item.category]),
+    );
+    const macro: NewsBiasSnapshot | null = this.macroBias
+      ? await this.macroBias.getSnapshot().catch(() => null)
+      : null;
+    const macroBySymbol = new Map(
+      (macro?.pairs ?? []).map((pair) => [pair.symbol.toUpperCase(), pair.bias]),
+    );
+    const now = new Date().toISOString();
+    const rows: TradingSignal[] = [];
+
+    for (const quote of quotes) {
+      const symbol = quote.instrument.toUpperCase();
+      const pct = quote.changePercent;
+      const closed = quote.marketState === "closed";
+      let direction: SignalDirection = "neutral";
+      if (typeof pct === "number" && Number.isFinite(pct)) {
+        direction = pct >= 0.15 ? "bullish" : pct <= -0.15 ? "bearish" : "neutral";
+      }
+      const strength = typeof pct === "number" && Number.isFinite(pct) ? Math.abs(pct) : 0;
+      let confidence = Math.min(92, Math.round(42 + strength * 9));
+      const newsBias = macroBySymbol.get(symbol);
+      if (direction !== "neutral" && newsBias && newsBias !== "neutral" && newsBias !== "pending") {
+        if (newsBias === direction) confidence = Math.min(95, confidence + 5);
+        else confidence = Math.max(30, confidence - 6);
+      }
+      const arrow = direction === "bullish" ? "↑" : direction === "bearish" ? "↓" : "→";
+      const changeText =
+        typeof pct === "number" && Number.isFinite(pct)
+          ? `${pct > 0 ? "+" : ""}${pct.toFixed(2)}% session move`
+          : "no session change available";
+      rows.push({
+        id: `${symbol}-board`,
+        instrument: symbol,
+        type: "bias",
+        direction,
+        confidence,
+        timeframe: "D1",
+        title: `${arrow} ${this.capitalize(direction)} · ${symbol}`,
+        summary: `${changeText}. ${closed ? "Market closed — last known price." : "Market open."}`,
+        technicalExplanation: `Session bias from the daily open. ${
+          newsBias && newsBias !== "pending" ? `News/macro lean: ${newsBias}.` : "No news lean."
+        }`,
+        fundamentalExplanation:
+          newsBias && newsBias !== "pending"
+            ? `${symbol} news and macro lean ${newsBias}${macro ? ` in a ${macro.riskMode} market` : ""}.`
+            : undefined,
+        createdAt: now,
+        marketOpen: !closed,
+        marketState: quote.marketState,
+        tags: categoryBy.get(symbol) ? [categoryBy.get(symbol) as string] : undefined,
+      });
+    }
+
+    const categoryRank: Record<string, number> = {
+      metals: 0, forex: 1, crypto: 2, indices: 3, energy: 4, other: 5,
+    };
+    const majorRank = new Map(MAJOR_ORDER.map((symbol, index) => [symbol, index]));
+    const rankOf = (row: TradingSignal) =>
+      majorRank.get(row.instrument) ??
+      MAJOR_ORDER.length + (categoryRank[row.tags?.[0] ?? "other"] ?? 5);
+
+    return rows
+      .sort(
+        (a, b) =>
+          rankOf(a) - rankOf(b) ||
+          b.confidence - a.confidence ||
+          a.instrument.localeCompare(b.instrument),
+      )
+      .slice(0, Math.max(1, Math.min(1000, limit)));
+  }
 
   async getStatus(): Promise<SignalProviderStatus> {
     try {
@@ -112,16 +221,26 @@ export class TechnicalSignalProvider implements SignalProvider {
       const favorites = (query?.favorites ?? [])
         .map((s) => s.toUpperCase())
         .filter(Boolean);
+      const scanLimit = Math.max(
+        1,
+        Math.min(40, query?.limit ?? (instrumentFilter ? 1 : 10)),
+      );
 
       let symbols: string[] = [];
       if (instrumentFilter) {
         symbols = [instrumentFilter];
       } else if (favorites.length > 0) {
-        symbols = favorites.slice(0, 8);
+        symbols = this.prioritise(favorites).slice(0, scanLimit);
       } else {
-        // A direct /signals request should scan real provider quotes by default.
-        symbols = quotes.map((quote) => quote.instrument.toUpperCase()).slice(0, 8);
+        // A direct /signals request scans live provider quotes by default.
+        symbols = this.prioritise(
+          quotes.map((quote) => quote.instrument.toUpperCase()),
+        ).slice(0, scanLimit);
       }
+
+      const macro: NewsBiasSnapshot | null = this.macroBias
+        ? await this.macroBias.getSnapshot().catch(() => null)
+        : null;
 
       const signals: TradingSignal[] = [];
       const deep = Boolean(instrumentFilter);
@@ -165,6 +284,7 @@ export class TechnicalSignalProvider implements SignalProvider {
           instrument,
           marketOpen,
           deep,
+          macro,
         );
 
         if (analysis) {
@@ -198,6 +318,7 @@ export class TechnicalSignalProvider implements SignalProvider {
     instrument: MarketInstrument,
     marketOpen: boolean,
     deep: boolean,
+    macro: NewsBiasSnapshot | null = null,
   ): Promise<TradingSignal | null> {
     const mid =
       quote.last ??
@@ -248,6 +369,16 @@ export class TechnicalSignalProvider implements SignalProvider {
     let direction: SignalDirection = "neutral";
     let confidence = 40;
     const reasons: string[] = [];
+    const newsLean = macro?.pairs.find(
+      (pair) => pair.symbol.toUpperCase() === quote.instrument.toUpperCase(),
+    );
+    const fundamentalExplanation = newsLean
+      ? `${quote.instrument} news and macro lean ${newsLean.bias}${
+          macro ? ` in a ${macro.riskMode} market` : ""
+        }. ${macro?.summary ?? ""}`.trim()
+      : macro
+        ? `No direct headline lean for ${quote.instrument}. Overall tone: ${macro.riskMode}.`
+        : undefined;
 
     if (changePercent !== null) {
       if (changePercent >= 0.12) {
@@ -314,6 +445,23 @@ export class TechnicalSignalProvider implements SignalProvider {
       }
     }
 
+    if (
+      newsLean &&
+      (newsLean.bias === "bullish" || newsLean.bias === "bearish")
+    ) {
+      if (direction === "neutral") {
+        direction = newsLean.bias;
+        confidence = Math.min(62, confidence + 4);
+        reasons.push(`News bias ${newsLean.bias}`);
+      } else if (newsLean.bias === direction) {
+        confidence = Math.min(95, confidence + 5);
+        reasons.push(`News bias agrees (${newsLean.bias})`);
+      } else {
+        confidence = Math.max(25, confidence - 7);
+        reasons.push(`News bias opposes (${newsLean.bias})`);
+      }
+    }
+
     const price = mid ?? quote.last ?? 0;
     if (price <= 0 || direction === "neutral") {
       const arrow =
@@ -327,9 +475,12 @@ export class TechnicalSignalProvider implements SignalProvider {
         timeframe: "D1",
         title: `${arrow} ${this.capitalize(direction)} · ${quote.instrument}`,
         summary: `${reasons.join(". ") || "No clear directional edge"}. ${sessionNote}`,
+        technicalExplanation: `${reasons.join(". ") || "No clear directional edge"}. ${sessionNote}`,
+        fundamentalExplanation,
         createdAt: now,
-        ...({ marketOpen } as object),
-      } as TradingSignal;
+        marketOpen,
+        marketState: quote.marketState,
+      };
     }
 
     const entryFrames = (
@@ -396,13 +547,16 @@ export class TechnicalSignalProvider implements SignalProvider {
         timeframe: bestSetup.timeframe,
         title: `${direction === "bullish" ? "Buy" : "Sell"} Setup – ${quote.instrument}`,
         summary: `${reasons.join(". ")}. ${sessionNote}`,
+        technicalExplanation: `${reasons.join(". ")}. ${sessionNote}`,
+        fundamentalExplanation,
         entry: bestSetup.entry,
         stopLoss: bestSetup.stopLoss,
         takeProfit: bestSetup.takeProfit,
         riskReward: bestSetup.riskReward,
         createdAt: now,
-        ...({ marketOpen } as object),
-      } as TradingSignal;
+        marketOpen,
+        marketState: quote.marketState,
+      };
     }
 
     const arrow =
@@ -416,9 +570,12 @@ export class TechnicalSignalProvider implements SignalProvider {
       timeframe: "D1",
       title: `${arrow} ${this.capitalize(direction)} · ${quote.instrument}`,
       summary: `${reasons.join(". ") || "Bias only — no entry confluence"}. ${sessionNote}`,
+      technicalExplanation: `${reasons.join(". ") || "Bias only — no entry confluence"}. ${sessionNote}`,
+      fundamentalExplanation,
       createdAt: now,
-      ...({ marketOpen } as object),
-    } as TradingSignal;
+      marketOpen,
+      marketState: quote.marketState,
+    };
   }
 
   // ─── Structure ───────────────────────────────────────────────────

@@ -20,4 +20,9 @@ export class SignalsService {
   getSignals(query?: SignalQuery): Promise<readonly TradingSignal[]> {
     return this.provider.getSignals(query);
   }
+
+  getBiasBoard(limit?: number): Promise<readonly TradingSignal[]> {
+    if (!this.provider.getBiasBoard) return Promise.resolve([]);
+    return this.provider.getBiasBoard(limit);
+  }
 }

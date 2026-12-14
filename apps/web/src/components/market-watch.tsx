@@ -529,8 +529,8 @@ export function MarketWatch({
     ) {
       return quote.changePercent;
     }
-    // Tiingo FX quotes do not provide a daily percentage-change field.
-    // Derive an approximate 24h change from the available H1 candles.
+    // Derive an approximate 24h change from the available H1 candles when
+    // the provider does not send a session change.
     const candles = hourlyHistory[instrument.symbol.toUpperCase()];
     if (!candles || candles.length < 2) return null;
     const base = candles[0].close;

@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { SignalProviderStatus, TradingSignal } from "@veytrix/shared";
-import { getMarketQuotes, getSignalStatus, getSignals } from "@/lib/market-data-api";
+import {
+  getMarketQuotes,
+  getSignalBiasBoard,
+  getSignalStatus,
+  getSignals,
+} from "@/lib/market-data-api";
 import { useMarketFavorites } from "./market-watch";
 
 const PREFERRED_PAIRS = [
@@ -102,7 +107,7 @@ export function SignalsPage() {
         return;
       }
 
-      const raw = await getSignals({ favorites: pairs });
+      const raw = await getSignals({ favorites: pairs, limit: 12 });
       if (!Array.isArray(raw) || !raw.every(isTradingSignal)) {
         throw new Error("The signal engine returned an invalid response.");
       }
@@ -182,6 +187,8 @@ export function SignalsPage() {
 
   return (
     <div className="sig-screen">
+      <BiasBoard />
+
       <div className="sig-toolbar">
         <input
           type="search"
@@ -366,5 +373,107 @@ export function SignalsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+const BOARD_TABS = [
+  { value: "all", label: "All" },
+  { value: "forex", label: "Forex" },
+  { value: "metals", label: "Metals" },
+  { value: "crypto", label: "Crypto" },
+  { value: "indices", label: "Indices" },
+  { value: "energy", label: "Energy" },
+] as const;
+
+/** Directional bias for every Biquote instrument. */
+function BiasBoard() {
+  const [rows, setRows] = useState<TradingSignal[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<string>("all");
+  const [showAll, setShowAll] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+
+    const load = async () => {
+      try {
+        const list = await getSignalBiasBoard(1000);
+        if (!active) return;
+        setRows(Array.isArray(list) ? list : []);
+        setError(null);
+      } catch (e) {
+        if (!active) return;
+        setRows([]);
+        setError(
+          e instanceof Error ? e.message : "Directional bias is unavailable.",
+        );
+      } finally {
+        if (active) setLoading(false);
+        if (active) timer = window.setTimeout(load, 60_000);
+      }
+    };
+
+    void load();
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, []);
+
+  const filtered = tab === "all"
+    ? rows
+    : rows.filter((row) => (row.tags ?? []).includes(tab));
+  const visible = showAll ? filtered : filtered.slice(0, 60);
+  const up = filtered.filter((row) => row.direction === "bullish").length;
+  const down = filtered.filter((row) => row.direction === "bearish").length;
+
+  if (loading) return <div className="home-empty">Loading directional bias…</div>;
+  if (error) return <div className="home-empty">{error}</div>;
+  if (!rows.length) return null;
+
+  return (
+    <section className="sig-bias-block" aria-label="Directional bias board">
+      <p className="sig-bias-note">
+        Directional bias · {filtered.length} instruments · {up} bullish · {down} bearish
+      </p>
+      <div className="sig-filters">
+        {BOARD_TABS.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            className={`sig-filter${tab === item.value ? " on" : ""}`}
+            onClick={() => setTab(item.value)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {filtered.length === 0 ? (
+        <div className="home-empty">No instruments in this category right now.</div>
+      ) : (
+        <div className="news-pair-list">
+          {visible.map((row) => (
+            <div key={row.id} className="news-pair-row">
+              <strong>{row.instrument}</strong>
+              <span className={`news-pair-bias ${row.direction}`}>
+                {row.direction}
+              </span>
+              <span>{row.confidence}%</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {filtered.length > visible.length ? (
+        <button
+          type="button"
+          className="sig-filter"
+          onClick={() => setShowAll(true)}
+        >
+          Show all {filtered.length}
+        </button>
+      ) : null}
+    </section>
   );
 }
