@@ -6,6 +6,7 @@ import { MarketDataController } from "./market-data/market-data.controller";
 import { MarketDataService } from "./market-data/market-data.service";
 import { MARKET_DATA_PROVIDER } from "./market-data/market-data-provider";
 import { BiquoteMarketDataProvider } from "./market-data/biquote-market-data.provider";
+import { StooqMarketDataProvider } from "./market-data/stooq-market-data.provider";
 import { SignalsController } from "./signals/signals.controller";
 import { SignalsService } from "./signals/signals.service";
 import { SIGNAL_PROVIDER } from "./signals/signal-provider";
@@ -27,9 +28,10 @@ import { FundamentalsModule } from "./fundamentals/fundamentals.module";
     MarketDataService,
     SignalsService,
     BiquoteMarketDataProvider,
+    StooqMarketDataProvider,
     {
       provide: MARKET_DATA_PROVIDER,
-      useExisting: BiquoteMarketDataProvider,
+      useExisting: StooqMarketDataProvider,
     },
 
     TechnicalSignalProvider,
