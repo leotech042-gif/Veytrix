@@ -278,11 +278,23 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
                 : s.direction === "bearish"
                   ? "SELL"
                   : "BIAS";
+            if (s.tp1Hit) {
+              pushOne({
+                id: `tp1:${s.instrument}:${s.timeframe}:${s.direction}:${s.tp1HitAt ?? ""}`,
+                kind: "tp",
+                title: `TP 1 hit · ${s.instrument}`,
+                body: `Set break even: move stop loss to entry ${s.entry}. Risk is now zero.`,
+                href: "/signals",
+                createdAt: Date.now(),
+                read: false,
+              });
+              continue;
+            }
             pushOne({
-              id: `setup:${s.id}`,
+              id: `setup:${s.instrument}:${s.timeframe}:${s.direction}:${s.entry ?? ""}`,
               kind: "setup",
               title: `Setup · ${s.instrument}`,
-              body: `${dir} ${s.timeframe}${s.entry != null ? ` · entry ${s.entry}` : ""}`,
+              body: `${dir} ${s.timeframe}${s.entry != null ? ` · entry ${s.entry}` : ""}${s.takeProfit1 != null ? ` · TP1 ${s.takeProfit1}` : ""}${s.takeProfit3 != null ? ` · TP3 ${s.takeProfit3}` : ""}${s.riskReward != null ? ` · R:R 1:${s.riskReward}` : ""}`,
               href: "/signals",
               createdAt: Date.now(),
               read: false,
@@ -308,11 +320,16 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
               hour: "2-digit",
               minute: "2-digit",
             });
+            const preBias = (ev.affectedPairs ?? [])
+              .filter((p) => p.bias === "bullish" || p.bias === "bearish")
+              .slice(0, 4)
+              .map((p) => `${p.symbol} ${p.bias}`)
+              .join(", ");
             pushOne({
               id: `news:${ev.id}`,
               kind: "news",
-              title: `High impact · ${ev.currency ?? "Market"}`,
-              body: `${ev.event} · ${when}`,
+              title: `High impact · ${ev.currency ?? "Market"} · ${ev.event}`,
+              body: `${ev.event} · ${when}${preBias ? ` · Pre-news bias: ${preBias}` : ""}`,
               href: "/fundamentals",
               createdAt: Date.now(),
               read: false,

@@ -13,6 +13,7 @@ import {
   getFundamentalsStatus,
   getNewsBias,
 } from "@/lib/fundamentals-api";
+import { VeytrixLoader } from "./veytrix-loader";
 
 const CURRENCY_FLAG: Record<string, string> = {
   USD: "🇺🇸", EUR: "🇪🇺", GBP: "🇬🇧", JPY: "🇯🇵", AUD: "🇦🇺",
@@ -39,6 +40,7 @@ function countdownLabel(iso: string, now: number): string {
 function shortAnalysis(ev: EconomicEvent): string {
   const bias = ev.currencyBias ?? "pending";
   const impact = ev.impact ?? "medium";
+  const inverse = /unemployment|jobless|claims|layoffs/i.test(ev.event);
   if (ev.actual != null && ev.estimate != null) {
     const surprise = Number(ev.actual) - Number(ev.estimate);
     const word =
@@ -47,12 +49,20 @@ function shortAnalysis(ev: EconomicEvent): string {
       bias === "bullish"
         ? `Stronger ${ev.currency} print supports ${ev.currency}-long / cross short on the quote currency.`
         : bias === "bearish"
-          ? `Weaker ${ev.currency} print weighs on ${ev.currency}; prefer fades into strength until structure agrees.`
+          ? `Weaker ${ev.currency} print weighs on ${ev.currency}; trade with price structure.`
           : `Bias still mixed — wait for price to confirm.`;
     return `${ev.event}: actual ${word} (actual ${ev.actual}, forecast ${ev.estimate}). ${lean}`;
   }
   if (bias === "pending") {
-    return `${ev.event} is ${impact}-impact for ${ev.currency}. Until the print, treat the window as high noise — size down and avoid fresh entries 15–30m either side.`;
+    return `${ev.event} is ${impact}-impact for ${ev.currency}. Forecast and previous are not both available, so the pre-news bias is pending. Watch the print and trade with price structure.`;
+  }
+  if (ev.estimate != null && ev.previous != null) {
+    const higher = Number(ev.estimate) > Number(ev.previous);
+    const dirWord = higher ? "above" : "below";
+    const why = inverse
+      ? `A higher reading is weaker for ${ev.currency} (inverse indicator).`
+      : `A higher reading is stronger for ${ev.currency}.`;
+    return `Before the release: ${ev.event} forecast ${ev.estimate} is ${dirWord} previous ${ev.previous}. ${why} This gives ${ev.currency} a ${bias} bias. A print above forecast supports the same direction; a print below forecast reverses it.`;
   }
   return `${ev.currency} directional lean is ${bias} from available figures on ${ev.event}. Use this with technical structure, not alone.`;
 }
@@ -235,7 +245,7 @@ export function FundamentalsPage() {
             ))}
           </div>
         ) : null}
-        {newsLoading ? <div className="home-empty">Loading headlines…</div> : null}
+        {newsLoading ? <VeytrixLoader variant="inline" label="Loading headlines…" /> : null}
         {newsError ? <div className="home-empty">{newsError}</div> : null}
         {!newsLoading && !newsError && news.length === 0 ? (
           <div className="home-empty">No headlines right now</div>
@@ -353,6 +363,7 @@ export function FundamentalsPage() {
                 <div key={p.symbol} className="news-pair-row">
                   <strong>{p.symbol}</strong>
                   <span className={`news-pair-bias ${p.bias}`}>{p.bias}</span>
+                  {p.note ? <span className="news-article-summary">{p.note}</span> : null}
                 </div>
               ))}
             </div>
@@ -415,7 +426,7 @@ export function FundamentalsPage() {
           </button>
         ) : null}
       </div>
-      {loading ? <div className="home-empty">Loading calendar…</div> : null}
+      {loading ? <VeytrixLoader variant="inline" label="Loading calendar…" /> : null}
       {!loading && status?.state !== "connected" ? (
         <div className="home-empty">{status?.message ?? "Calendar offline"}</div>
       ) : null}

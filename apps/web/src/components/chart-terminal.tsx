@@ -6,6 +6,7 @@ import { useMarketFavorites, useMarketFeed, WatchPairMark } from "./market-watch
 import { Sparkline, useMiniSeries } from "./chart/sparkline";
 import { usePreferences } from "./theme-provider";
 import { TradingChart } from "./trading-chart";
+import { VeytrixLoader } from "./veytrix-loader";
 
 type Tab = "watchlist" | "all" | MarketCategory;
 
@@ -97,6 +98,29 @@ export function ChartTerminal({ initialSymbol = "" }: { initialSymbol?: string }
   const fallbackSymbol =
     (initialSymbol || preferences.defaultInstrument || "XAUUSD").toUpperCase();
   const [selectedSymbol, setSelectedSymbol] = useState(fallbackSymbol);
+  const [syncedRouteSymbol, setSyncedRouteSymbol] = useState(initialSymbol);
+
+  // A tap on a market quote opens /charts?symbol=PAIR. Follow that change
+  // even when the chart page is already mounted (default stays XAUUSD).
+  if (initialSymbol && initialSymbol !== syncedRouteSymbol) {
+    setSyncedRouteSymbol(initialSymbol);
+    const nextSymbol = initialSymbol.toUpperCase();
+    if (nextSymbol !== selectedSymbol) setSelectedSymbol(nextSymbol);
+  }
+
+  const selectSymbol = (next: string) => {
+    const symbol = next.toUpperCase();
+    setSelectedSymbol(symbol);
+    try {
+      window.history.replaceState(
+        null,
+        "",
+        `/charts?symbol=${encodeURIComponent(symbol)}`,
+      );
+    } catch {
+      /* ignore */
+    }
+  };
 
   const setWatchlistOpen = (next: boolean) => {
     setOpenOverride(next);
@@ -231,7 +255,7 @@ export function ChartTerminal({ initialSymbol = "" }: { initialSymbol?: string }
             </div>
 
             {feed.loading ? (
-              <p className="tv-watch-note">Loading markets…</p>
+              <VeytrixLoader variant="inline" label="Loading markets…" />
             ) : null}
             {feed.error ? (
               <p className="tv-watch-note error" role="alert">
@@ -253,7 +277,7 @@ export function ChartTerminal({ initialSymbol = "" }: { initialSymbol?: string }
                       type="button"
                       className={"tv-row" + (selected ? " selected" : "")}
                       onClick={() => {
-                        setSelectedSymbol(instrument.symbol);
+                        selectSymbol(instrument.symbol);
                         if (window.innerWidth < 900) setWatchlistOpen(false);
                       }}
                       aria-current={selected ? "true" : undefined}
@@ -332,7 +356,7 @@ export function ChartTerminal({ initialSymbol = "" }: { initialSymbol?: string }
           instruments={feed.instruments}
           initialInstrument={activeSymbol}
           symbol={activeSymbol}
-          onSymbolChange={setSelectedSymbol}
+          onSymbolChange={selectSymbol}
           watchlistOpen={open}
           onToggleWatchlist={() => setWatchlistOpen(!open)}
         />

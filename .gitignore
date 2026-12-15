@@ -7,3 +7,9 @@ coverage
 .env.*
 !.env.example
 *.log
+
+apps/api/data/
+shot-*.png
+
+__pycache__/
+*.pyc

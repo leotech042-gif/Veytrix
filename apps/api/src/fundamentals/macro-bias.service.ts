@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import type { CurrencyBias, FundDirection, NewsBiasSnapshot } from "@veytrix/shared";
+import type { CurrencyBias, EconomicEvent, FundDirection, NewsBiasSnapshot } from "@veytrix/shared";
 import { BiquoteNewsProvider } from "./biquote-news.provider";
 import {
   FUNDAMENTALS_PROVIDER,
@@ -42,6 +42,25 @@ export class MacroBiasService {
       return snapshot;
     } finally {
       this.inFlight = null;
+    }
+  }
+
+  /** High-impact events in the news window: 2 hours before to 30 minutes after. */
+  async getUpcomingEvents(
+    beforeMs = 120 * 60_000,
+    afterMs = 30 * 60_000,
+  ): Promise<readonly EconomicEvent[]> {
+    try {
+      const events = await this.calendar.getCalendar();
+      const now = Date.now();
+      return events.filter((event) => {
+        if (event.impact !== "high") return false;
+        const time = Date.parse(event.time);
+        return Number.isFinite(time) && time >= now - afterMs && time <= now + beforeMs;
+      });
+    } catch (error) {
+      this.logger.warn("Upcoming event lookup failed", error instanceof Error ? error.message : error);
+      return [];
     }
   }
 

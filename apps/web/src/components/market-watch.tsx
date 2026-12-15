@@ -22,6 +22,7 @@ import {
   getMarketStatus,
   MarketDataApiError,
 } from "@/lib/market-data-api";
+import { VeytrixLoader } from "./veytrix-loader";
 
 const categories: { value: MarketCategory | "all"; label: string }[] = [
   { value: "all", label: "All markets" },
@@ -652,11 +653,7 @@ export function MarketWatch({
           {feed.status.message}
         </div>
       ) : null}
-      {feed.loading ? (
-        <div className="watchlist-empty" role="status">
-          Loading market data…
-        </div>
-      ) : null}
+      {feed.loading ? <VeytrixLoader variant="inline" label="Loading market data…" /> : null}
 
       {!feed.loading &&
       feed.status?.state === "connected" &&

@@ -28,6 +28,7 @@ import { DrawingManager, type Drawing, type DrawingKind, type DrawingStyle } fro
 import { useHydrated, usePreferences } from "./theme-provider";
 import { useMarketFavorites } from "./market-watch";
 import { bollinger, ema, macd, rsi, sma } from "./chart/indicators";
+import { VeytrixLoader } from "./veytrix-loader";
 
 const timeframes: { value: ChartTimeframe; label: string }[] = [
   { value: "M1", label: "1m" },
@@ -1071,28 +1072,28 @@ export function TradingChart({
 
         {(loading && candles.length === 0) || error ? (
           <div className="chart-overlay" role={error ? "alert" : "status"}>
-            <span className="chart-placeholder-icon" aria-hidden="true">
-              {error ? "⌁" : "…"}
-            </span>
-            <strong>
-              {!symbol
-                ? "Select a market to load its chart."
-                : loading
-                  ? "Loading chart…"
-                  : "Chart data unavailable"}
-            </strong>
             {error ? (
-              <span>
-                {error}
-                <button
-                  type="button"
-                  className="tv-retry"
-                  onClick={() => setReloadToken((token) => token + 1)}
-                >
-                  Retry
-                </button>
-              </span>
-            ) : null}
+              <>
+                <span className="chart-placeholder-icon" aria-hidden="true">⌁</span>
+                <strong>
+                  {!symbol
+                    ? "Select a market to load its chart."
+                    : "Chart data unavailable"}
+                </strong>
+                <span>
+                  {error}
+                  <button
+                    type="button"
+                    className="tv-retry"
+                    onClick={() => setReloadToken((token) => token + 1)}
+                  >
+                    Retry
+                  </button>
+                </span>
+              </>
+            ) : (
+              <VeytrixLoader variant="inline" label="Loading chart…" />
+            )}
           </div>
         ) : null}
 

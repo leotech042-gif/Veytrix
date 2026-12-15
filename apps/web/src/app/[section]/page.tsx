@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { SectionPage } from "@/components/section-pages";
+import { VeytrixLoader } from "@/components/veytrix-loader";
 
 // This route is intentionally gated until the client-side session check completes.
 export const instant = false;
@@ -28,13 +29,7 @@ export default function WorkspaceSectionPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   return (
-    <Suspense
-      fallback={
-        <div className="workspace-loading" role="status">
-          Loading section…
-        </div>
-      }
-    >
+    <Suspense fallback={<VeytrixLoader variant="fullscreen" />}>
       <WorkspaceSectionContent params={params} searchParams={searchParams} />
     </Suspense>
   );

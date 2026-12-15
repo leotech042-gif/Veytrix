@@ -135,7 +135,13 @@ export class BiquoteCalendarProvider implements FundamentalsProvider {
     const surprise = actual !== null && estimate !== null ? actual - estimate : null;
     const forecastSurprise = estimate !== null && previous !== null ? estimate - previous : null;
     const currencyBias = this.biasFor(name, surprise, actual, estimate, previous, forecastSurprise, impact);
-    const affectedPairs = this.expandPairs(currency, currencyBias, name);
+    const reason =
+      actual === null && estimate !== null && previous !== null
+        ? `${name}: forecast ${estimate} vs previous ${previous} → ${currency} ${currencyBias}`
+        : actual !== null && estimate !== null
+          ? `${name}: actual ${actual} vs forecast ${estimate} → ${currency} ${currencyBias}`
+          : `${name} → ${currency} ${currencyBias}`;
+    const affectedPairs = this.expandPairs(currency, currencyBias, reason);
 
     const unit = typeof row.unit === "string" && row.unit.trim() ? row.unit.trim() : undefined;
     const timeMode = typeof row.timeMode === "string" ? row.timeMode : "exact";
@@ -219,24 +225,28 @@ export class BiquoteCalendarProvider implements FundamentalsProvider {
     return "pending";
   }
 
-  private expandPairs(currency: string, bias: FundDirection, eventName: string): EconomicEvent["affectedPairs"] {
+  private expandPairs(currency: string, bias: FundDirection, reason: string): EconomicEvent["affectedPairs"] {
     if (bias === "pending" || bias === "neutral") {
       return (CURRENCY_PAIRS[currency] ?? []).map((symbol) => ({
         symbol,
         bias,
-        note: `${eventName} → ${currency} ${bias}`,
+        note: reason,
       }));
     }
     return (CURRENCY_PAIRS[currency] ?? []).map((symbol) => {
       const base = symbol.slice(0, 3);
       const quote = symbol.slice(3, 6);
       let pairBias: FundDirection = "neutral";
+      let pairReason = reason;
       if (base === currency) pairBias = bias;
-      else if (quote === currency) pairBias = bias === "bullish" ? "bearish" : "bullish";
+      else if (quote === currency) {
+        pairBias = bias === "bullish" ? "bearish" : "bullish";
+        pairReason = `${reason} (quote currency, inverse)`;
+      }
       return {
         symbol,
         bias: pairBias,
-        note: `${eventName} → ${currency} ${bias}`,
+        note: pairReason,
       };
     });
   }

@@ -1,0 +1,340 @@
+/* MT5 link panel (Settings + History) */
+.mt5-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--surface);
+  margin-bottom: 10px;
+}
+.mt5-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mt5-head-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mt5-head-text strong {
+  font-size: 14px;
+  font-weight: 750;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mt5-head-text span {
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mt5-account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (min-width: 620px) {
+  .mt5-account-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.mt5-account-grid > div {
+  padding: 9px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  min-width: 0;
+}
+.mt5-account-grid span {
+  display: block;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.mt5-account-grid strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 13.5px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mt5-help {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.mt5-error {
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.mt5-notice {
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.mt5-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mt5-submit {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: #04120f;
+  font-size: 12.5px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.mt5-submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.mt5-ghost-btn {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.mt5-ghost-btn:hover {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+}
+.mt5-ghost-btn.danger:hover {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  color: var(--danger);
+}
+.mt5-ghost-btn.small {
+  min-height: 32px;
+  padding: 0 11px;
+  font-size: 11.5px;
+}
+.mt5-ghost-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.mt5-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 2px;
+}
+.mt5-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.mt5-label {
+  color: var(--text-secondary, var(--text));
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.mt5-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+.mt5-input::placeholder {
+  color: var(--muted);
+}
+.mt5-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.mt5-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+@media (min-width: 560px) {
+  .mt5-row { grid-template-columns: 1fr 1fr; }
+}
+.mt5-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  max-height: 214px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.mt5-list-note {
+  padding: 12px;
+}
+.mt5-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.mt5-list-item:last-child { border-bottom: 0; }
+.mt5-list-item:hover,
+.mt5-list-item:focus-visible {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  outline: none;
+}
+.mt5-list-item strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+.mt5-list-item span {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+.mt5-servers {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface-raised);
+}
+.mt5-servers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.mt5-servers-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.mt5-servers-head strong {
+  font-size: 13px;
+  font-weight: 750;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mt5-servers-head span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.mt5-server-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 190px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.mt5-server {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.mt5-server:hover {
+  border-color: var(--accent-dim);
+}
+.mt5-server.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+.mt5-server strong {
+  font-size: 12px;
+  font-weight: 650;
+  word-break: break-word;
+}
+.mt5-tag {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--surface-raised);
+  color: var(--muted);
+}
+.mt5-tag.real {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+.mt5-tag.demo {
+  background: color-mix(in srgb, #f5a623 14%, transparent);
+  color: #d9941a;
+}
+
+/* History page link button */
+.hist-group-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hist-link-btn {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hist-link-btn:hover,
+.hist-link-btn.on {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}

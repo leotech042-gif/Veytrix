@@ -3,11 +3,14 @@ import type { Metadata } from "next";
 import { ThemeProvider, themeBootstrapScript } from "@/components/theme-provider";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { AuthGate } from "@/components/auth-gate";
+import { VeytrixLoader } from "@/components/veytrix-loader";
 import "./globals.css";
 import "./theme-black-gold.css";
 import "./news-ui.css";
 import "./chart-ui.css";
 import "./loader-ui.css";
+import "./history-ui.css";
+import "./mt5-ui.css";
 import "./shell-ui.css";
 import "./market-terminal.css";
 
@@ -28,13 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <ThemeProvider>
-          <Suspense
-            fallback={
-              <div className="workspace-loading" role="status">
-                Loading…
-              </div>
-            }
-          >
+          <Suspense fallback={<VeytrixLoader variant="fullscreen" />}>
             <AuthGate>
               <WorkspaceShell>{children}</WorkspaceShell>
             </AuthGate>

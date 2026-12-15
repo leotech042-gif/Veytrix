@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { VeytrixLoader } from "./veytrix-loader";
 
 const STORAGE_KEY = "veytrix.session";
 
@@ -46,11 +47,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [pathname, router]);
 
   if (!ready) {
-    return (
-      <div className="auth-boot" role="status">
-        Loading…
-      </div>
-    );
+    return <VeytrixLoader variant="fullscreen" label="Loading Veytrix…" />;
   }
 
   if (pathname === "/login") {
@@ -58,11 +55,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   if (!ok) {
-    return (
-      <div className="auth-boot" role="status">
-        Redirecting…
-      </div>
-    );
+    return <VeytrixLoader variant="fullscreen" label="Redirecting…" />;
   }
 
   return <>{children}</>;

@@ -12,6 +12,11 @@ import { SignalsService } from "./signals/signals.service";
 import { SIGNAL_PROVIDER } from "./signals/signal-provider";
 import { TechnicalSignalProvider } from "./signals/technical-signal.provider";
 import { FundamentalsModule } from "./fundamentals/fundamentals.module";
+import { HistoryController } from "./history/history.controller";
+import { TradeHistoryService } from "./history/trade-history.service";
+import { BrokerDirectoryService } from "./mt5/broker-directory";
+import { Mt5BridgeService } from "./mt5/mt5-bridge.service";
+import { Mt5Controller } from "./mt5/mt5.controller";
 
 @Module({
   imports: [
@@ -23,10 +28,19 @@ import { FundamentalsModule } from "./fundamentals/fundamentals.module";
     ]),
     FundamentalsModule,
   ],
-  controllers: [HealthController, MarketDataController, SignalsController],
+  controllers: [
+    HealthController,
+    MarketDataController,
+    SignalsController,
+    HistoryController,
+    Mt5Controller,
+  ],
   providers: [
     MarketDataService,
     SignalsService,
+    TradeHistoryService,
+    Mt5BridgeService,
+    BrokerDirectoryService,
     BiquoteMarketDataProvider,
     StooqMarketDataProvider,
     {

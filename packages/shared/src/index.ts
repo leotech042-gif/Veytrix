@@ -141,6 +141,9 @@ export interface NewsBiasSnapshot {
 
 export type SignalDirection = "bullish" | "bearish" | "neutral";
 
+/** Setup holding style: short scalp, intraday or multi-day swing. */
+export type SignalSetupStyle = "scalp" | "intraday" | "swing";
+
 export interface TradingSignal {
   id: string;
   instrument: string;
@@ -162,12 +165,143 @@ export interface TradingSignal {
   takeProfit1?: number;
   takeProfit2?: number;
   takeProfit3?: number;
-  /** Overall R:R to the final opposing-liquidity target; no fixed minimum. */
+  /** Overall R:R to the final opposing-liquidity target. */
   riskReward?: number;
+  /** Holding style of the setup. */
+  setupStyle?: SignalSetupStyle;
+  /** "ready" when price is at the entry level; "pending" when it must retest it. */
+  entryStatus?: "ready" | "pending";
   riskPips?: number;
   rewardPips?: number;
   tags?: string[];
   marketOpen?: boolean;
   leanScore?: number;
   marketState?: MarketSessionState;
+  /** TP1 has been reached after the setup was issued. */
+  tp1Hit?: boolean;
+  /** Time when TP1 was first reached. */
+  tp1HitAt?: string;
+  /** Stop loss has been moved to entry (break even). */
+  breakEvenSet?: boolean;
+  /** Setup is taken inside a high-impact news window. */
+  newsPlay?: boolean;
+}
+
+export type TradeSource = "veytrix" | "mt5";
+export type TradeOutcome = "tp" | "sl" | "break_even" | "missed_entry" | "open";
+
+export interface TradeRecord {
+  id: string;
+  source: TradeSource;
+  symbol: string;
+  direction: "bullish" | "bearish";
+  timeframe: string;
+  entry: number;
+  stopLoss: number;
+  initialStopLoss?: number;
+  takeProfit1?: number;
+  takeProfit2?: number;
+  takeProfit3?: number;
+  openedAt: string;
+  filledAt?: string;
+  closedAt?: string;
+  closePrice?: number | null;
+  outcome: TradeOutcome;
+  breakEven: boolean;
+  tp1HitAt?: string;
+  resultPips?: number | null;
+  resultR?: number | null;
+  confidence?: number;
+  volume?: number;
+  profit?: number | null;
+  executedOnMt5?: boolean;
+  note?: string;
+}
+
+export interface Mt5Account {
+  login: string;
+  name?: string;
+  server: string;
+  broker?: string;
+  company?: string;
+  currency?: string;
+  balance?: number;
+  equity?: number;
+  marginFree?: number;
+  leverage?: number;
+  connectedAt: string;
+}
+
+export interface Mt5Status {
+  linked: boolean;
+  message: string;
+  /** The bridge answered the status request. */
+  bridgeReachable?: boolean;
+  account?: Mt5Account;
+}
+
+export interface Mt5Server {
+  name: string;
+  type: "demo" | "real";
+}
+
+export interface Mt5Broker {
+  id: string;
+  name: string;
+  servers: Mt5Server[];
+  website?: string;
+  source?: string;
+}
+
+export interface Mt5BrokerListResponse {
+  brokers: Mt5Broker[];
+  totalServers: number;
+  totalBrokers?: number;
+  /** External directory that supplied the results. */
+  source?: string;
+  /** Note shown to the user, e.g. when the external search is offline. */
+  message?: string;
+}
+
+export interface Mt5WatchRequest {
+  symbol: string;
+  direction: "bullish" | "bearish";
+  entry: number;
+  takeProfit1: number;
+  expiresAt: string;
+}
+
+export interface Mt5BreakEvenAction {
+  ticket: number;
+  symbol: string;
+  status: "moved" | "already" | "skipped" | "failed";
+  message?: string;
+  oldSl?: number;
+  newSl?: number;
+}
+
+export interface Mt5BreakEvenResult {
+  ok: boolean;
+  moved: number;
+  actions: Mt5BreakEvenAction[];
+  message: string;
+}
+
+export interface Mt5LoginRequest {
+  login: string;
+  password: string;
+  server: string;
+  broker?: string;
+}
+
+export interface Mt5ActionResult {
+  ok: boolean;
+  message: string;
+  status: Mt5Status;
+}
+
+export interface TradeHistoryResponse {
+  generatedAt: string;
+  trades: TradeRecord[];
+  mt5: Mt5Status;
 }

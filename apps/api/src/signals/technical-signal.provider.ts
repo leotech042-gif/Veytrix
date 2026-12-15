@@ -7,12 +7,16 @@ import {
 } from "@nestjs/common";
 import type {
   ChartTimeframe,
+  EconomicEvent,
+  FundDirection,
   MarketCandle,
   MarketInstrument,
   MarketQuote,
+  Mt5WatchRequest,
   NewsBiasSnapshot,
   SignalDirection,
   SignalProviderStatus,
+  SignalSetupStyle,
   TradingSignal,
 } from "@veytrix/shared";
 import type { SignalProvider, SignalQuery } from "./signal-provider";
@@ -21,6 +25,8 @@ import {
   type MarketDataProvider,
 } from "../market-data/market-data-provider";
 import { MacroBiasService } from "../fundamentals/macro-bias.service";
+import { TradeHistoryService } from "../history/trade-history.service";
+import { Mt5BridgeService } from "../mt5/mt5-bridge.service";
 
 /** Preferred scan order: majors and gold first, then the rest. */
 const MAJOR_ORDER = [
@@ -61,22 +67,67 @@ interface SetupResult {
   entry: number;
   stopLoss: number;
   takeProfit: number;
+  takeProfit1: number;
+  takeProfit2: number;
+  takeProfit3: number;
   riskReward: number;
+  riskPips: number;
+  rewardPips: number;
   timeframe: ChartTimeframe;
+  style: SignalSetupStyle;
+  entryStatus: "ready" | "pending";
+  anchor: string;
   tags: string[];
 }
+
+/** Tracked setup so TP1 hits and break-even survive signal rescans. */
+interface TrackedSetup {
+  symbol: string;
+  direction: "bullish" | "bearish";
+  timeframe: ChartTimeframe;
+  style: SignalSetupStyle;
+  entry: number;
+  stopLoss: number;
+  takeProfit1: number;
+  createdAt: number;
+  tp1Hit: boolean;
+  tp1HitAt?: string;
+  breakEvenSet: boolean;
+  brokerBreakEvenRequested: boolean;
+}
+
+const STYLE_LABEL: Record<SignalSetupStyle, string> = {
+  scalp: "Scalp",
+  intraday: "Intraday",
+  swing: "Swing",
+};
+
+/** Style target rules: scalp ≈1:2, intraday ≥1:5, swing ≥1:8. */
+const STYLE_RULES: Record<
+  SignalSetupStyle,
+  { tp1R: number; tp2R: number; minRr: number; maxRr: number; minConfidence: number }
+> = {
+  scalp: { tp1R: 0.8, tp2R: 1.4, minRr: 1.4, maxRr: 2.6, minConfidence: 60 },
+  intraday: { tp1R: 1.5, tp2R: 3, minRr: 5, maxRr: 15, minConfidence: 58 },
+  swing: { tp1R: 2, tp2R: 4, minRr: 8, maxRr: 25, minConfidence: 56 },
+};
 
 @Injectable()
 export class TechnicalSignalProvider implements SignalProvider {
   private readonly logger = new Logger(TechnicalSignalProvider.name);
   private readonly signalCache = new Map<string, CachedSignal>();
   private readonly signalCacheMs = 60_000;
+  private readonly trackedSetups = new Map<string, TrackedSetup>();
 
   constructor(
     @Inject(MARKET_DATA_PROVIDER)
     private readonly marketData: MarketDataProvider,
     @Optional()
     private readonly macroBias?: MacroBiasService,
+    @Optional()
+    private readonly tradeHistory?: TradeHistoryService,
+    @Optional()
+    private readonly mt5?: Mt5BridgeService,
   ) {}
 
   private prioritise(symbols: string[]): string[] {
@@ -241,6 +292,9 @@ export class TechnicalSignalProvider implements SignalProvider {
       const macro: NewsBiasSnapshot | null = this.macroBias
         ? await this.macroBias.getSnapshot().catch(() => null)
         : null;
+      const events: readonly EconomicEvent[] = this.macroBias
+        ? await this.macroBias.getUpcomingEvents().catch(() => [])
+        : [];
 
       const signals: TradingSignal[] = [];
       const deep = Boolean(instrumentFilter);
@@ -263,7 +317,7 @@ export class TechnicalSignalProvider implements SignalProvider {
         const cacheKey = `${symbol}:${deep ? "deep" : "watchlist"}`;
         const cached = this.signalCache.get(cacheKey);
         if (cached && Date.now() - cached.at < this.signalCacheMs) {
-          signals.push(cached.signal);
+          signals.push(this.applyTracking(cached.signal, quote));
           continue;
         }
 
@@ -285,17 +339,20 @@ export class TechnicalSignalProvider implements SignalProvider {
           marketOpen,
           deep,
           macro,
+          events,
         );
 
         if (analysis) {
           this.signalCache.set(cacheKey, { at: Date.now(), signal: analysis });
-          signals.push(analysis);
+          signals.push(this.applyTracking(analysis, quote));
         }
 
         if (!instrumentFilter) {
           await new Promise((r) => setTimeout(r, 250));
         }
       }
+
+      this.syncBrokerWatches();
 
       return signals.sort((a, b) => {
         if (a.type === "setup" && b.type !== "setup") return -1;
@@ -319,6 +376,7 @@ export class TechnicalSignalProvider implements SignalProvider {
     marketOpen: boolean,
     deep: boolean,
     macro: NewsBiasSnapshot | null = null,
+    events: readonly EconomicEvent[] = [],
   ): Promise<TradingSignal | null> {
     const mid =
       quote.last ??
@@ -400,6 +458,7 @@ export class TechnicalSignalProvider implements SignalProvider {
       }
     }
 
+    const d1Struct = this.structureBias(d1);
     const h4Struct = this.structureBias(h4);
     const h1Struct = this.structureBias(h1);
     const bosH1 = this.detectBosChoch(h1);
@@ -462,6 +521,21 @@ export class TechnicalSignalProvider implements SignalProvider {
       }
     }
 
+    const newsWindow = this.newsWindowBias(quote.instrument, events);
+    if (newsWindow && direction !== "neutral") {
+      if (newsWindow.bias === direction) {
+        confidence = Math.min(95, confidence + 4);
+        reasons.push(
+          `High-impact ${newsWindow.event.event} window: ${newsWindow.event.currency} bias ${newsWindow.bias} agrees`,
+        );
+      } else {
+        confidence = Math.max(30, confidence - 3);
+        reasons.push(
+          `High-impact ${newsWindow.event.event} window leans ${newsWindow.bias}`,
+        );
+      }
+    }
+
     const price = mid ?? quote.last ?? 0;
     if (price <= 0 || direction === "neutral") {
       const arrow =
@@ -483,60 +557,92 @@ export class TechnicalSignalProvider implements SignalProvider {
       };
     }
 
-    const entryFrames = (
-      [
-        { tf: "M5" as ChartTimeframe, candles: m5 },
-        { tf: "M15" as ChartTimeframe, candles: m15 },
-        { tf: "M30" as ChartTimeframe, candles: m30 },
-        { tf: "H1" as ChartTimeframe, candles: h1 },
-      ] as const
-    ).filter((x) => x.candles.length >= 20) as {
+    // Entry search across timeframes. Each style uses the frames where its
+    // stop size and target size are realistic.
+    const frameList: {
       tf: ChartTimeframe;
       candles: MarketCandle[];
-    }[];
+      styles: SignalSetupStyle[];
+    }[] = [
+      { tf: "M5", candles: m5, styles: ["scalp"] },
+      { tf: "M15", candles: m15, styles: ["scalp", "intraday"] },
+      { tf: "M30", candles: m30, styles: ["scalp", "intraday"] },
+      { tf: "H1", candles: h1, styles: ["intraday", "swing"] },
+      { tf: "H4", candles: h4, styles: ["intraday", "swing"] },
+      { tf: "D1", candles: d1, styles: ["swing"] },
+    ];
+    const entryFrames = frameList.filter((frame) => frame.candles.length >= 25);
+
+    const newsPlay = Boolean(newsWindow && newsWindow.bias === direction);
+    const htfAligned = h4Struct === direction || h1Struct === direction;
 
     let bestSetup: SetupResult | null = null;
-    let bestScore = 0;
+    let bestScore = -Infinity;
 
     for (const frame of entryFrames) {
-      const setup = this.buildConfluenceSetup(
-        frame.candles,
-        direction,
-        price,
-        precision,
-        frame.tf,
-      );
-      if (!setup) continue;
-      const score =
-        setup.tags.length * 10 +
-        setup.riskReward * 4 +
-        (frame.tf === "M5"
-          ? 3
-          : frame.tf === "M15"
-            ? 2
-            : frame.tf === "M30"
-              ? 1
-              : 0);
-      if (score > bestScore) {
-        bestScore = score;
-        bestSetup = setup;
+      for (const style of frame.styles) {
+        if (
+          style === "swing" &&
+          !(h4Struct === direction || d1Struct === direction || newsPlay)
+        ) {
+          continue;
+        }
+        const setup = this.buildStyleSetup(
+          frame.candles,
+          direction,
+          price,
+          precision,
+          frame.tf,
+          style,
+        );
+        if (!setup) continue;
+        const score =
+          setup.tags.length * 10 +
+          Math.min(setup.riskReward, 12) * 2.5 +
+          (setup.entryStatus === "ready" ? 6 : 0) +
+          (style === "intraday" ? 5 : style === "swing" ? 4 : 0) +
+          (frame.tf === "H1" || frame.tf === "H4" ? 3 : 0) +
+          (frame.tf === "M15" || frame.tf === "M30" ? 1 : 0);
+        if (score > bestScore) {
+          bestScore = score;
+          bestSetup = setup;
+        }
       }
     }
+
+    if (bestSetup && newsPlay && !bestSetup.tags.includes("NewsPlay")) {
+      bestSetup.tags.push("NewsPlay");
+    }
+    const minConfidence = bestSetup
+      ? STYLE_RULES[bestSetup.style].minConfidence - (newsPlay ? 4 : 0)
+      : 58;
 
     if (
       bestSetup &&
       bestSetup.tags.length >= 2 &&
-      bestSetup.riskReward >= 1.8 &&
-      confidence >= 52
+      confidence >= minConfidence &&
+      (htfAligned || newsPlay)
     ) {
       confidence = Math.min(
         96,
-        confidence + bestSetup.tags.length * 3 + (bestSetup.riskReward - 2) * 4,
+        confidence +
+          bestSetup.tags.length * 3 +
+          (bestSetup.entryStatus === "ready" ? 3 : 0) +
+          (newsPlay ? 3 : 0),
+      );
+      const styleLabel = STYLE_LABEL[bestSetup.style];
+      reasons.push(
+        `${styleLabel} entry on ${bestSetup.timeframe}: ${bestSetup.tags.join(" + ")}`,
       );
       reasons.push(
-        `Entry ${bestSetup.timeframe}: ${bestSetup.tags.join(" + ")}`,
+        `Entry ${bestSetup.entry} ${
+          bestSetup.entryStatus === "ready" ? "ready now" : "pending retest"
+        } at ${bestSetup.anchor}`,
       );
-      reasons.push(`R:R 1:${bestSetup.riskReward}`);
+      reasons.push(
+        `SL ${bestSetup.stopLoss} (${bestSetup.riskPips} pips risk) · TP1 ${bestSetup.takeProfit1} · TP2 ${bestSetup.takeProfit2} · TP3 ${bestSetup.takeProfit3}`,
+      );
+      reasons.push(`R:R 1:${bestSetup.riskReward} to TP3`);
 
       return {
         id: `${quote.instrument}-setup-${Date.now()}`,
@@ -552,7 +658,16 @@ export class TechnicalSignalProvider implements SignalProvider {
         entry: bestSetup.entry,
         stopLoss: bestSetup.stopLoss,
         takeProfit: bestSetup.takeProfit,
+        takeProfit1: bestSetup.takeProfit1,
+        takeProfit2: bestSetup.takeProfit2,
+        takeProfit3: bestSetup.takeProfit3,
         riskReward: bestSetup.riskReward,
+        setupStyle: bestSetup.style,
+        entryStatus: bestSetup.entryStatus,
+        riskPips: bestSetup.riskPips,
+        rewardPips: bestSetup.rewardPips,
+        tags: bestSetup.tags,
+        newsPlay,
         createdAt: now,
         marketOpen,
         marketState: quote.marketState,
@@ -798,12 +913,12 @@ export class TechnicalSignalProvider implements SignalProvider {
     return broke && last.high >= broken * 0.999 && last.close <= broken;
   }
 
-  private fibLevels(
+  private fibAnchors(
     candles: MarketCandle[],
     bias: SignalDirection,
-  ): { entry: number; stop: number; ext: number } | null {
-    if (candles.length < 15 || bias === "neutral") return null;
-    const slice = candles.slice(-50);
+  ): { level: number; stop: number; ratio: number }[] {
+    if (candles.length < 15 || bias === "neutral") return [];
+    const slice = candles.slice(-60);
     let swingHigh = -Infinity;
     let swingLow = Infinity;
     for (const c of slice) {
@@ -811,61 +926,113 @@ export class TechnicalSignalProvider implements SignalProvider {
       swingLow = Math.min(swingLow, c.low);
     }
     const range = swingHigh - swingLow;
-    if (range <= 0 || range < this.avgRange(slice) * 2) return null;
+    if (range <= 0 || range < this.avgRange(slice) * 2) return [];
+    return [0.5, 0.618, 0.786].map((ratio) =>
+      bias === "bullish"
+        ? { level: swingHigh - range * ratio, stop: swingLow - range * 0.05, ratio }
+        : { level: swingLow + range * ratio, stop: swingHigh + range * 0.05, ratio },
+    );
+  }
 
-    if (bias === "bullish") {
-      return {
-        entry: swingHigh - range * 0.618,
-        stop: swingLow - range * 0.05,
-        ext: swingHigh + range * 1.0,
-      };
+  /** ATR from true ranges. Gives a stable stop distance that suits the pair. */
+  private atr(candles: MarketCandle[], period = 14): number {
+    if (candles.length < 2) return 0;
+    const slice = candles.slice(-(period + 1));
+    let sum = 0;
+    let count = 0;
+    for (let i = 1; i < slice.length; i++) {
+      const c = slice[i];
+      const prev = slice[i - 1];
+      const tr = Math.max(
+        c.high - c.low,
+        Math.abs(c.high - prev.close),
+        Math.abs(c.low - prev.close),
+      );
+      if (Number.isFinite(tr) && tr > 0) {
+        sum += tr;
+        count += 1;
+      }
     }
-    return {
-      entry: swingLow + range * 0.618,
-      stop: swingHigh + range * 0.05,
-      ext: swingLow - range * 1.0,
-    };
+    return count ? sum / count : this.avgRange(candles.slice(-period));
   }
 
-  private minRiskDistance(candles: MarketCandle[], mid: number): number {
-    const atr = this.avgRange(candles.slice(-14));
-    const floor = mid * 0.0008;
-    return Math.max(atr * 0.55, floor, atr * 0.35);
-  }
-
-  private nextStructureTarget(
+  /**
+   * Reward-to-risk that real structure allows: next opposing swing, the
+   * recent range extreme, and measured fib extensions from the range.
+   */
+  private structureRr(
     candles: MarketCandle[],
     bias: SignalDirection,
     entry: number,
-  ): number | null {
+    risk: number,
+    style: SignalSetupStyle,
+  ): number {
+    if (risk <= 0 || bias === "neutral") return 0;
     const swings = this.findSwings(candles, 2);
+    const slice = candles.slice(-60);
+    let swingHigh = -Infinity;
+    let swingLow = Infinity;
+    for (const c of slice) {
+      swingHigh = Math.max(swingHigh, c.high);
+      swingLow = Math.min(swingLow, c.low);
+    }
+    const range = swingHigh - swingLow;
+    const candidates: number[] = [];
+    const addTarget = (target: number) => {
+      const reward = bias === "bullish" ? target - entry : entry - target;
+      if (Number.isFinite(reward) && reward > 0) candidates.push(reward / risk);
+    };
+
     if (bias === "bullish") {
       const highs = swings
         .filter((s) => s.kind === "high" && s.price > entry)
         .map((s) => s.price);
-      if (highs.length) return Math.min(...highs);
-      const slice = candles.slice(-30);
-      return Math.max(...slice.map((c) => c.high));
+      if (highs.length) addTarget(Math.min(...highs));
+      const recent = candles.slice(-120).map((c) => c.high).filter((p) => p > entry);
+      if (recent.length) addTarget(Math.max(...recent));
+      if (range > 0) {
+        addTarget(swingHigh + range * 0.272);
+        addTarget(swingHigh + range * 0.618);
+        if (style === "swing") {
+          addTarget(swingHigh + range * 1.0);
+          addTarget(swingHigh + range * 1.618);
+        }
+      }
+    } else {
+      const lows = swings
+        .filter((s) => s.kind === "low" && s.price < entry)
+        .map((s) => s.price);
+      if (lows.length) addTarget(Math.max(...lows));
+      const recent = candles.slice(-120).map((c) => c.low).filter((p) => p < entry);
+      if (recent.length) addTarget(Math.min(...recent));
+      if (range > 0) {
+        addTarget(swingLow - range * 0.272);
+        addTarget(swingLow - range * 0.618);
+        if (style === "swing") {
+          addTarget(swingLow - range * 1.0);
+          addTarget(swingLow - range * 1.618);
+        }
+      }
     }
-    const lows = swings
-      .filter((s) => s.kind === "low" && s.price < entry)
-      .map((s) => s.price);
-    if (lows.length) return Math.max(...lows);
-    const slice = candles.slice(-30);
-    return Math.min(...slice.map((c) => c.low));
+
+    return candidates.length ? Math.max(...candidates) : 0;
   }
 
-  private buildConfluenceSetup(
+  /**
+   * Build one setup from a real entry level (zone, fib, break-retest or sweep
+   * level), with the stop beyond that structure and style-based targets.
+   */
+  private buildStyleSetup(
     candles: MarketCandle[],
     bias: SignalDirection,
     mid: number,
     precision: number,
     timeframe: ChartTimeframe,
+    style: SignalSetupStyle,
   ): SetupResult | null {
-    if (bias === "neutral" || candles.length < 20 || mid <= 0) return null;
-
-    const tags: string[] = [];
-    const atr = this.avgRange(candles.slice(-14));
+    if (bias === "neutral" || candles.length < 25 || mid <= 0) return null;
+    const bull = bias === "bullish";
+    const atr = this.atr(candles, 14);
     if (atr <= 0) return null;
 
     const fvgs = this.findFvgZones(candles).filter((z) => z.direction === bias);
@@ -873,139 +1040,371 @@ export class TechnicalSignalProvider implements SignalProvider {
     const srs = this.findSrZones(candles).filter((z) => z.direction === bias);
     const sweep = this.detectLiquiditySweep(candles, bias);
     const br = this.detectBreakRetest(candles, bias);
-    const fib = this.fibLevels(candles, bias);
+    const fibs = this.fibAnchors(candles, bias);
     const bos = this.detectBosChoch(candles);
 
+    const tags: string[] = [];
     if (bos?.direction === bias) tags.push(bos.kind.toUpperCase());
     if (fvgs.length) tags.push("FVG");
     if (obs.length) tags.push("OB");
     if (srs.length) tags.push("S/R");
     if (sweep) tags.push("LiqSweep");
     if (br) tags.push("BreakRetest");
-    if (fib) tags.push("Fib");
-
+    if (fibs.length) tags.push("Fib");
     if (tags.length < 2) return null;
 
-    const candidates: Zone[] = [...obs, ...fvgs, ...srs];
-    let zone: Zone | null = null;
-    let bestDist = Infinity;
-    for (const z of candidates) {
+    // Entry must sit at a valid level close to price, not anywhere in the range.
+    const maxDist = atr * (style === "scalp" ? 1.0 : style === "intraday" ? 1.6 : 2.5);
+    const readyTol = atr * (style === "scalp" ? 0.18 : 0.22);
+
+    type Candidate = {
+      level: number;
+      stop: number;
+      label: string;
+      weight: number;
+      readyForced?: boolean;
+    };
+    const candidates: Candidate[] = [];
+
+    const pushZone = (z: Zone, label: string, weight: number) => {
       const width = Math.abs(z.top - z.bottom);
-      if (width < atr * 0.15) continue;
-      const dist = Math.abs(z.mid - mid);
-      if (dist < bestDist) {
-        bestDist = dist;
-        zone = z;
+      if (!(width > 0)) return;
+      if (bull) {
+        if (mid > z.top + atr * 0.15) {
+          // Price is above a bullish zone: limit at the proximal quarter.
+          const level = z.top - width * 0.25;
+          if (level > 0 && level < mid) {
+            candidates.push({ level, stop: z.bottom - atr * 0.15, label, weight });
+          }
+        } else if (mid >= z.bottom - atr * 0.15 && mid <= z.top + atr * 0.15) {
+          candidates.push({ level: mid, stop: z.bottom - atr * 0.15, label, weight, readyForced: true });
+        }
+      } else if (mid < z.bottom - atr * 0.15) {
+        const level = z.bottom + width * 0.25;
+        if (level > mid) {
+          candidates.push({ level, stop: z.top + atr * 0.15, label, weight });
+        }
+      } else if (mid <= z.top + atr * 0.15 && mid >= z.bottom - atr * 0.15) {
+        candidates.push({ level: mid, stop: z.top + atr * 0.15, label, weight, readyForced: true });
+      }
+    };
+    for (const z of obs) pushZone(z, "order block", 3.0);
+    for (const z of fvgs) pushZone(z, "fair value gap", 2.8);
+    for (const z of srs) pushZone(z, "support/resistance", 2.6);
+
+    const fibRatio = style === "swing" ? 0.618 : 0.5;
+    const fib =
+      fibs.find((f) => Math.abs(f.ratio - fibRatio) < 0.01) ??
+      fibs.find((f) => Math.abs(f.ratio - 0.618) < 0.01);
+    if (fib) {
+      const valid = bull ? fib.level < mid : fib.level > mid;
+      if (valid) {
+        candidates.push({
+          level: fib.level,
+          stop: fib.stop,
+          label: `fib ${fib.ratio} retracement`,
+          weight: 2.0,
+        });
       }
     }
 
-    const minRisk = this.minRiskDistance(candles, mid);
-    let entry = mid;
-    let stopLoss: number;
-
-    if (zone) {
-      if (bias === "bullish") {
-        entry = +((zone.bottom + zone.mid) / 2).toFixed(precision);
-        stopLoss = +(zone.bottom - Math.max(atr * 0.4, minRisk * 0.35)).toFixed(
-          precision,
-        );
+    if (br) {
+      const swings = this.findSwings(candles, 2);
+      if (bull) {
+        const highs = swings.filter((s) => s.kind === "high");
+        const level = highs.length >= 2 ? highs[highs.length - 2].price : 0;
+        if (level > 0 && level < mid) {
+          candidates.push({ level, stop: level - atr * 0.8, label: "broken resistance retest", weight: 2.9 });
+        }
       } else {
-        entry = +((zone.top + zone.mid) / 2).toFixed(precision);
-        stopLoss = +(zone.top + Math.max(atr * 0.4, minRisk * 0.35)).toFixed(
-          precision,
-        );
+        const lows = swings.filter((s) => s.kind === "low");
+        const level = lows.length >= 2 ? lows[lows.length - 2].price : 0;
+        if (level > 0 && level > mid) {
+          candidates.push({ level, stop: level + atr * 0.8, label: "broken support retest", weight: 2.9 });
+        }
       }
-    } else if (fib) {
-      entry = +fib.entry.toFixed(precision);
-      stopLoss = +fib.stop.toFixed(precision);
-    } else {
-      return null;
     }
 
-    let risk = Math.abs(entry - stopLoss);
+    if (sweep) {
+      const swings = this.findSwings(candles, 2);
+      const prev = candles[candles.length - 2];
+      if (bull) {
+        const lows = swings.filter((s) => s.kind === "low").slice(-3);
+        if (lows.length) {
+          const level = Math.min(...lows.map((l) => l.price));
+          if (level < mid) {
+            candidates.push({
+              level,
+              stop: Math.min(level, prev.low) - atr * 0.35,
+              label: "liquidity sweep reclaim",
+              weight: 2.7,
+            });
+          }
+        }
+      } else {
+        const highs = swings.filter((s) => s.kind === "high").slice(-3);
+        if (highs.length) {
+          const level = Math.max(...highs.map((h) => h.price));
+          if (level > mid) {
+            candidates.push({
+              level,
+              stop: Math.max(level, prev.high) + atr * 0.35,
+              label: "liquidity sweep reclaim",
+              weight: 2.7,
+            });
+          }
+        }
+      }
+    }
+
+    let anchor: (Candidate & { dist: number }) | null = null;
+    let anchorScore = -Infinity;
+    for (const c of candidates) {
+      const dist = Math.abs(mid - c.level);
+      if (!c.readyForced && dist > maxDist) continue;
+      const score = c.weight - (dist / atr) * 0.5 + (c.readyForced ? 1 : 0);
+      if (score > anchorScore) {
+        anchorScore = score;
+        anchor = { ...c, dist };
+      }
+    }
+    if (!anchor) return null;
+
+    const entry = +anchor.level.toFixed(precision);
+    if (!(entry > 0)) return null;
+    const entryStatus: "ready" | "pending" =
+      anchor.readyForced || anchor.dist <= readyTol ? "ready" : "pending";
+
+    // Stop loss: beyond the structure that invalidates the setup, plus a
+    // volatility buffer. Never tighter than the style minimum.
+    const buffer = Math.max(
+      atr * (style === "scalp" ? 0.45 : style === "intraday" ? 0.6 : 0.9),
+      entry * (style === "scalp" ? 0.0004 : style === "intraday" ? 0.0006 : 0.001),
+    );
+    const structStop = bull
+      ? Math.min(anchor.stop, entry - atr * 0.1)
+      : Math.max(anchor.stop, entry + atr * 0.1);
+    let stopLoss = +(
+      bull ? structStop - buffer : structStop + buffer
+    ).toFixed(precision);
+
+    let risk = bull ? entry - stopLoss : stopLoss - entry;
+    const minRisk = Math.max(
+      atr * (style === "scalp" ? 0.9 : style === "intraday" ? 1.25 : 1.6),
+      entry * (style === "scalp" ? 0.0008 : style === "intraday" ? 0.0012 : 0.002),
+    );
+    const maxRisk = entry * (style === "scalp" ? 0.008 : style === "intraday" ? 0.02 : 0.045);
     if (risk < minRisk) {
-      if (bias === "bullish") {
-        stopLoss = +(entry - minRisk).toFixed(precision);
-      } else {
-        stopLoss = +(entry + minRisk).toFixed(precision);
-      }
-      risk = Math.abs(entry - stopLoss);
+      stopLoss = +(
+        bull ? entry - minRisk : entry + minRisk
+      ).toFixed(precision);
+      risk = bull ? entry - stopLoss : stopLoss - entry;
     }
+    if (!(risk > 0) || risk > maxRisk) return null;
 
-    if (risk > mid * 0.025) return null;
+    const rules = STYLE_RULES[style];
+    const structureRr = this.structureRr(candles, bias, entry, risk, style);
+    let finalRr: number;
 
-    let takeProfit: number;
-    let rr: number;
-
-    const structureTp = this.nextStructureTarget(candles, bias, entry);
-    if (structureTp !== null) {
-      const dist = Math.abs(structureTp - entry);
-      rr = dist / risk;
-      if (rr >= 1.8) {
-        takeProfit = +structureTp.toFixed(precision);
-        rr = Math.round(rr * 10) / 10;
-      } else {
-        rr = 2.2;
-        takeProfit =
-          bias === "bullish"
-            ? +(entry + risk * rr).toFixed(precision)
-            : +(entry - risk * rr).toFixed(precision);
-      }
-    } else if (fib) {
-      const dist = Math.abs(fib.ext - entry);
-      rr = Math.max(2, Math.min(4.5, dist / risk));
-      rr = Math.round(rr * 10) / 10;
-      takeProfit =
-        bias === "bullish"
-          ? +(entry + risk * rr).toFixed(precision)
-          : +(entry - risk * rr).toFixed(precision);
+    if (style === "scalp") {
+      // Short-term setup: about 1:2 or lower. Reject when the first opposite
+      // level sits closer than 1.2R.
+      if (structureRr > 0 && structureRr < 1.2) return null;
+      finalRr = structureRr >= 1.5 ? Math.min(rules.maxRr, structureRr) : 2.0;
+    } else if (style === "intraday") {
+      finalRr =
+        structureRr >= rules.minRr
+          ? Math.min(rules.maxRr, structureRr)
+          : 5 + Math.min(4, Math.max(0, tags.length - 2)) * 0.5;
     } else {
-      rr = tags.includes("LiqSweep") || tags.includes("BOS") ? 2.8 : 2.2;
-      takeProfit =
-        bias === "bullish"
-          ? +(entry + risk * rr).toFixed(precision)
-          : +(entry - risk * rr).toFixed(precision);
+      // Swing setup: needs a multi-target structure to reach 1:8 or better.
+      if (structureRr < 5) return null;
+      finalRr = Math.max(rules.minRr, Math.min(rules.maxRr, structureRr));
     }
 
-    if (bias === "bullish" && (stopLoss >= entry || takeProfit <= entry)) {
+    finalRr = Math.round(finalRr * 10) / 10;
+    if (finalRr < rules.minRr || finalRr > rules.maxRr) return null;
+
+    const level = (multiple: number) =>
+      +(bull ? entry + risk * multiple : entry - risk * multiple).toFixed(precision);
+    const takeProfit1 = level(rules.tp1R);
+    const takeProfit2 = level(rules.tp2R);
+    const takeProfit3 = level(finalRr);
+
+    if (
+      bull &&
+      !(stopLoss < entry && takeProfit1 > entry && takeProfit3 > entry)
+    ) {
       return null;
     }
-    if (bias === "bearish" && (stopLoss <= entry || takeProfit >= entry)) {
+    if (
+      !bull &&
+      !(stopLoss > entry && takeProfit1 < entry && takeProfit3 < entry)
+    ) {
       return null;
     }
 
-    if (Math.abs(mid - entry) > risk * 1.15) {
-      if (
-        zone &&
-        mid <= zone.top + atr * 0.1 &&
-        mid >= zone.bottom - atr * 0.1
-      ) {
-        entry = +mid.toFixed(precision);
-        risk = Math.abs(entry - stopLoss);
-        if (risk < minRisk) return null;
-        takeProfit =
-          bias === "bullish"
-            ? +(entry + risk * rr).toFixed(precision)
-            : +(entry - risk * rr).toFixed(precision);
-      } else {
-        return null;
-      }
-    }
-
-    const finalRr =
-      Math.round(
-        (Math.abs(takeProfit - entry) / Math.abs(entry - stopLoss)) * 10,
-      ) / 10;
-    if (finalRr < 1.8) return null;
-
+    const finalRisk = Math.abs(entry - stopLoss);
+    const riskPip = precision >= 4 ? 0.0001 : precision === 3 ? 0.01 : 0.1;
     return {
       entry,
       stopLoss,
-      takeProfit,
+      takeProfit: takeProfit3,
+      takeProfit1,
+      takeProfit2,
+      takeProfit3,
       riskReward: finalRr,
+      riskPips: Math.round(finalRisk / riskPip),
+      rewardPips: Math.round(Math.abs(takeProfit3 - entry) / riskPip),
       timeframe,
+      style,
+      entryStatus,
+      anchor: anchor.label,
       tags,
     };
+  }
+
+  /**
+   * High-impact event in the news window (2 hours before to 30 minutes after)
+   * that directly affects this pair. The bias is the expected direction from
+   * forecast vs previous figures.
+   */
+  private newsWindowBias(
+    instrument: string,
+    events: readonly EconomicEvent[],
+  ): { event: EconomicEvent; bias: FundDirection } | null {
+    if (!events.length) return null;
+    const symbol = instrument.toUpperCase();
+    const now = Date.now();
+    for (const event of events) {
+      if (event.impact !== "high") continue;
+      const time = Date.parse(event.time);
+      if (!Number.isFinite(time) || time < now - 30 * 60_000 || time > now + 120 * 60_000) continue;
+      const pair = (event.affectedPairs ?? []).find(
+        (item) => item.symbol.toUpperCase() === symbol,
+      );
+      if (!pair) continue;
+      if (pair.bias === "bullish" || pair.bias === "bearish") {
+        return { event, bias: pair.bias };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Keep issued setups alive across scans. When live price reaches TP1, mark
+   * the hit and move the stop loss to entry (break even) to remove risk. For a
+   * linked MT5 account the same hit asks the bridge to set break even on the
+   * matching broker position.
+   */
+  private applyTracking(
+    signal: TradingSignal,
+    quote: MarketQuote,
+  ): TradingSignal {
+    if (
+      signal.type !== "setup" ||
+      signal.entry === undefined ||
+      signal.stopLoss === undefined ||
+      signal.takeProfit1 === undefined ||
+      signal.direction === "neutral"
+    ) {
+      return signal;
+    }
+    const style: SignalSetupStyle = signal.setupStyle ?? "intraday";
+    const key = `${signal.instrument}:${signal.timeframe}:${signal.direction}:${style}`;
+    const now = Date.now();
+    let tracked = this.trackedSetups.get(key);
+    if (!tracked || now - tracked.createdAt > 24 * 60 * 60_000) {
+      tracked = {
+        symbol: signal.instrument.toUpperCase(),
+        direction: signal.direction,
+        timeframe: signal.timeframe,
+        style,
+        entry: signal.entry,
+        stopLoss: signal.stopLoss,
+        takeProfit1: signal.takeProfit1,
+        createdAt: now,
+        tp1Hit: false,
+        breakEvenSet: false,
+        brokerBreakEvenRequested: false,
+      };
+      this.trackedSetups.set(key, tracked);
+    } else if (!tracked.tp1Hit) {
+      tracked.entry = signal.entry;
+      tracked.stopLoss = signal.stopLoss;
+      tracked.takeProfit1 = signal.takeProfit1;
+    }
+
+    const price =
+      quote.last ??
+      (quote.bid !== undefined && quote.ask !== undefined
+        ? (quote.bid + quote.ask) / 2
+        : undefined);
+    this.tradeHistory?.observe(signal, price);
+    if (!tracked.tp1Hit && price !== undefined && price > 0) {
+      const hit =
+        signal.direction === "bullish"
+          ? price >= tracked.takeProfit1
+          : price <= tracked.takeProfit1;
+      if (hit) {
+        tracked.tp1Hit = true;
+        tracked.breakEvenSet = true;
+        tracked.tp1HitAt = new Date(now).toISOString();
+        this.logger.log(
+          `TP1 hit on ${signal.instrument} (${signal.timeframe} ${signal.direction}) — break-even set at ${tracked.entry}`,
+        );
+        if (this.mt5 && !tracked.brokerBreakEvenRequested) {
+          tracked.brokerBreakEvenRequested = true;
+          void this.mt5
+            .moveToBreakEven({
+              symbol: tracked.symbol,
+              direction: tracked.direction,
+              entry: tracked.entry,
+              takeProfit1: tracked.takeProfit1,
+            })
+            .then((result) => {
+              if (result?.moved) {
+                this.logger.log(
+                  `Broker break even on ${tracked?.symbol}: ${result.message}`,
+                );
+              }
+            });
+        }
+      }
+    }
+
+    if (!tracked.tp1Hit) return signal;
+    return {
+      ...signal,
+      tp1Hit: true,
+      tp1HitAt: tracked.tp1HitAt,
+      breakEvenSet: tracked.breakEvenSet,
+      stopLoss: tracked.breakEvenSet ? tracked.entry : signal.stopLoss,
+    };
+  }
+
+  /**
+   * Send the open setups to the MT5 bridge. The bridge watches the linked
+   * account's own open positions and sets their stop loss to entry when price
+   * reaches TP1, even when no Veytrix scan is running.
+   */
+  private syncBrokerWatches(): void {
+    if (!this.mt5) return;
+    const now = Date.now();
+    const watches: Mt5WatchRequest[] = [];
+    for (const tracked of this.trackedSetups.values()) {
+      if (tracked.tp1Hit) continue;
+      const expiresAt = tracked.createdAt + 24 * 60 * 60_000;
+      if (expiresAt <= now) continue;
+      watches.push({
+        symbol: tracked.symbol,
+        direction: tracked.direction,
+        entry: tracked.entry,
+        takeProfit1: tracked.takeProfit1,
+        expiresAt: new Date(expiresAt).toISOString(),
+      });
+    }
+    if (watches.length) void this.mt5.syncWatches(watches);
   }
 
   private avgRange(candles: MarketCandle[]): number {

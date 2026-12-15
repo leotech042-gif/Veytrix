@@ -8,6 +8,8 @@ import { ChartTerminal } from "./chart-terminal";
 import { SignalsPage } from "./signals-page";
 import { FundamentalsPage } from "./fundamentals-page";
 import { Dashboard } from "./dashboard";
+import { HistoryPage } from "./history-page";
+import { Mt5AccountPanel } from "./mt5-account-panel";
 
 export function SectionPage({
   section,
@@ -20,6 +22,7 @@ export function SectionPage({
   if (section === "charts") return <ChartsSection symbol={symbol} />;
   if (section === "signals") return <SignalsPage />;
   if (section === "fundamentals") return <FundamentalsPage />;
+  if (section === "history") return <HistoryPage />;
   if (section === "settings") return <SettingsPage />;
   if (section === "faq") return <FaqPage />;
   if (
@@ -62,19 +65,10 @@ function SettingsPage() {
   return (
     <div className="set-screen">
       <h2 className="set-group-title">Broker connection</h2>
-      <div className="set-card">
-        <div className="set-row">
-          <span className="set-ico link">⛓</span>
-          <div className="set-body">
-            <strong>MetaTrader 5</strong>
-            <span>No credentials stored here</span>
-          </div>
-          <span className="badge-status off">Not connected</span>
-        </div>
-        <p className="set-hint">
-          Broker linking is not live yet. App does not send orders.
-        </p>
-      </div>
+      <Mt5AccountPanel autoOpen />
+      <p className="set-hint">
+        Log in with your MT5 login, broker server and password to link your account. Veytrix reads your MT5 history from the linked account. Veytrix does not send orders yet.
+      </p>
 
       <h2 className="set-group-title">Trading preferences</h2>
       <div className="set-card">

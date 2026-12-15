@@ -9,6 +9,7 @@ import {
   getSignals,
 } from "@/lib/market-data-api";
 import { useMarketFavorites } from "./market-watch";
+import { VeytrixLoader } from "./veytrix-loader";
 
 const PREFERRED_PAIRS = [
   "XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "XAGUSD", "GBPJPY",
@@ -234,7 +235,7 @@ export function SignalsPage() {
       {status && status.state !== "connected" && (
         <div className="home-empty">{status.message}</div>
       )}
-      {loading && <div className="home-empty">Loading signals…</div>}
+      {loading && <VeytrixLoader variant="inline" label="Loading signals…" />}
       {scanError && <div className="home-empty">{scanError}</div>}
 
       {!loading && !scanError && setups.length === 0 && biases.length === 0 && (
@@ -248,10 +249,20 @@ export function SignalsPage() {
           const isBuy = signal.direction === "bullish";
           const isSell = signal.direction === "bearish";
           const dir = isBuy ? "BUY" : isSell ? "SELL" : "BIAS";
-          const executionState =
-            (extraField(signal, "orderStatus") ?? extraField(signal, "executionStatus") ?? "").toLowerCase();
-          const filled = executionState === "filled";
-          const setupStatus = filled ? `FILLED ${dir}` : `PENDING ${dir}`;
+          const closed = signal.marketOpen === false;
+          const styleLabel =
+            signal.setupStyle === "scalp"
+              ? "SCALP"
+              : signal.setupStyle === "swing"
+                ? "SWING"
+                : "INTRADAY";
+          const entryStatus = signal.entryStatus ?? "pending";
+          const tp1Hit = signal.tp1Hit === true;
+          const setupStatus = tp1Hit
+            ? "TP1 HIT · BREAK EVEN"
+            : entryStatus === "ready"
+              ? `READY ${dir}`
+              : `PENDING ${dir}`;
           const tp1 = signal.takeProfit1 ?? signal.takeProfit;
           const tp2 = signal.takeProfit2;
           const tp3 = signal.takeProfit3 ?? signal.takeProfit;
@@ -266,7 +277,7 @@ export function SignalsPage() {
               <div className="vx-sig-head">
                 <span className="vx-sig-kind">
                   <span className="vx-sig-dot" />
-                  SETUP · {signal.timeframe}
+                  SETUP · {styleLabel} · {signal.timeframe}
                 </span>
                 <span className={`vx-sig-status${closed ? " closed" : ""}`}>
                   {setupStatus}
@@ -286,8 +297,20 @@ export function SignalsPage() {
                 <p className="vx-sig-explain">{tech}</p>
               )}
               {fund && <p className="vx-sig-explain fund">Fund: {fund}</p>}
-              {!filled && (
-                <p className="vx-sig-explain">Pending entry · awaiting execution confirmation.</p>
+              {tp1Hit && (
+                <p className="vx-sig-explain">
+                  TP 1 hit{signal.tp1HitAt ? ` at ${new Date(signal.tp1HitAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}. Stop loss is at break even ({fmt(signal.entry)}). Risk is now zero.
+                </p>
+              )}
+              {entryStatus === "pending" && !tp1Hit && (
+                <p className="vx-sig-explain">
+                  Pending entry · wait for price to reach {fmt(signal.entry)}.
+                </p>
+              )}
+              {entryStatus === "ready" && !tp1Hit && (
+                <p className="vx-sig-explain">
+                  Entry ready now at {fmt(signal.entry)} · stop is beyond structure.
+                </p>
               )}
 
               <div className="vx-sig-grid">
@@ -408,7 +431,7 @@ function BiasBoard({ query }: { query: string }) {
   const up = filtered.filter((row) => row.direction === "bullish").length;
   const down = filtered.filter((row) => row.direction === "bearish").length;
 
-  if (loading) return <div className="home-empty">Loading directional bias…</div>;
+  if (loading) return <VeytrixLoader variant="inline" label="Loading directional bias…" />;
   if (error) return <div className="home-empty">{error}</div>;
   if (!rows.length) return null;
 

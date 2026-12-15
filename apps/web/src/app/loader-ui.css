@@ -14,28 +14,88 @@
   position: absolute;
   inset: 0;
   z-index: 20;
-  background: color-mix(in srgb, var(--bg, #0b0d10) 72%, transparent);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: color-mix(in srgb, var(--bg, #0b0d10) 46%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 .vx-loader-fullscreen {
   position: fixed;
   inset: 0;
   z-index: 500;
-  background: color-mix(in srgb, var(--bg, #0b0d10) 78%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--bg, #0b0d10) 55%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .vx-loader-inline {
-  position: absolute;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 140px;
+  width: 100%;
+  background: transparent;
+}
+
+.vx-loader-page {
+  position: fixed;
   inset: 0;
-  z-index: 12;
-  background: color-mix(in srgb, var(--surface, #12151a) 70%, transparent);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  border-radius: inherit;
+  z-index: 500;
+  background: color-mix(in srgb, var(--bg, #0b0d10) 80%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.vx-loader-glow {
+  position: absolute;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent, #00e5c0) 22%, transparent), transparent 70%);
+  opacity: 0;
+  animation: vx-logo-glow 2.6s ease-in 0.15s infinite;
+  pointer-events: none;
+}
+
+.vx-loader-logo {
+  display: block;
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  background: transparent;
+  opacity: 0;
+  transform: scale(0.86);
+  animation:
+    vx-logo-in 0.85s cubic-bezier(0.22, 0.9, 0.3, 1) forwards,
+    vx-logo-breathe 2.6s ease-in-out 0.85s infinite;
+  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--accent, #00e5c0) 30%, transparent));
+  pointer-events: none;
+  user-select: none;
+}
+
+@keyframes vx-logo-in {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 0.92; transform: scale(1); }
+}
+
+@keyframes vx-logo-breathe {
+  0%, 100% { opacity: 0.92; }
+  50% { opacity: 0.5; }
+}
+
+@keyframes vx-logo-glow {
+  0%, 100% { opacity: 0; transform: scale(0.9); }
+  40% { opacity: 0.8; transform: scale(1.08); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vx-loader-logo {
+    animation: none;
+    opacity: 0.9;
+    transform: none;
+  }
+  .vx-loader-glow { animation: none; opacity: 0.4; }
 }
 
 .vx-loader-scene {

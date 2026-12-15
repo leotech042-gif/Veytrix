@@ -20,6 +20,7 @@ const navItems = [
   { href: "/signals", label: "Signals" },
   { href: "/markets", label: "Markets" },
   { href: "/fundamentals", label: "News" },
+  { href: "/history", label: "History" },
   { href: "/settings", label: "Settings" },
   { href: "/faq", label: "FAQ" },
 ] as const;
@@ -29,6 +30,7 @@ const bottomNav = [
   { href: "/markets", label: "Markets", icon: "markets" },
   { href: "/charts", label: "Chart", icon: "chart" },
   { href: "/fundamentals", label: "News", icon: "news" },
+  { href: "/history", label: "History", icon: "history" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ] as const;
 
@@ -59,6 +61,14 @@ function NavIcon({ name, active }: { name: string; active?: boolean }) {
         <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="1.8">
           <rect x="4" y="5" width="16" height="14" rx="2" />
           <path d="M8 9h8M8 13h5" strokeLinecap="round" />
+        </svg>
+      );
+    case "history":
+      return (
+        <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+          <path d="M3 3v5h5" />
+          <path d="M12 7v5l3 2" />
         </svg>
       );
     case "settings":
