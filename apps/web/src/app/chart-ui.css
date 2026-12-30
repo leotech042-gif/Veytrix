@@ -307,7 +307,11 @@
   padding: 6px 8px;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
+  order: 2;
 }
+.tv-mobile-bar { order: 3; }
+.tv-chart-foot { order: 4; }
+.trading-chart-panel:not(.chart-alien) .chart-canvas-wrap { order: 1; }
 
 .tv-wl-toggle {
   display: grid;
@@ -743,24 +747,7 @@
     color: var(--accent);
   }
 
-  .tv-mobile-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    position: relative;
-    left: auto;
-    right: auto;
-    bottom: auto;
-    margin: 8px;
-    z-index: 6;
-    padding: 5px 6px;
-    border: 1px solid var(--border-subtle);
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
-    backdrop-filter: blur(10px);
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
-  }
+  .tv-mobile-bar { display: none; }
   .tv-mobile-pill { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .tv-mobile-symbol {
     display: flex;
@@ -1176,13 +1163,12 @@
 }
 .tv-draw-toggle:hover { background: var(--bg-elevated); }
 .chart-back-arrow {
-  position: fixed;
-  top: 62px;
-  left: 12px;
-  z-index: 12001;
+  position: static;
   display: inline-flex;
+  align-self: center;
   align-items: center;
   gap: 6px;
+  margin: 8px auto 12px;
   padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
