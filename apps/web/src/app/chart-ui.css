@@ -810,6 +810,8 @@
   .tv-canvas { bottom: 0; }
   .tv-legend { left: 46px; top: 8px; max-width: calc(100% - 60px); }
   .tv-watermark { bottom: 12px; }
+  .tv-draw-toggle,
+  .tv-draw-float { display: none !important; }
   .tv-menu {
     position: fixed;
     left: 8px;
