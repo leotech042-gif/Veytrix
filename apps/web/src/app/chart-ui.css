@@ -699,7 +699,17 @@
   .tv-terminal { border-radius: 10px; }
 
   /* The phone shows the chart first; the drawer is opt-in. */
-  .tv-chart-top { display: none; }
+  .tv-chart-top {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    position: static;
+    border-top: 1px solid var(--border-subtle);
+    border-bottom: 0;
+    margin: 4px 0 0;
+  }
+  .tv-chart-top::-webkit-scrollbar { display: none; }
   .tv-chart-foot { display: none; }
 
   .tv-tools-rail {
