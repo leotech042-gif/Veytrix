@@ -11,9 +11,20 @@ import { SignalsController } from "./signals/signals.controller";
 import { SignalsService } from "./signals/signals.service";
 import { SIGNAL_PROVIDER } from "./signals/signal-provider";
 import { TechnicalSignalProvider } from "./signals/technical-signal.provider";
+import { SwingDetectionService } from "./signals/services/swing-detection.service";
+import { MultiTimeframeBiasService } from "./signals/services/multi-timeframe-bias.service";
+import { FibonacciAnalysisService } from "./signals/services/fibonacci-analysis.service";
+import { VolumeProfileService } from "./signals/services/volume-profile.service";
+import { ApaModelDetectionService } from "./signals/services/apa-model-detection.service";
+import { EntryConfirmationService } from "./signals/services/entry-confirmation.service";
+import { SignalScoringService } from "./signals/services/signal-scoring.service";
+import { SignalGenerationService } from "./signals/services/signal-generation.service";
 import { FundamentalsModule } from "./fundamentals/fundamentals.module";
 import { HistoryController } from "./history/history.controller";
+import { StatisticsController } from "./statistics/statistics.controller";
+import { StatisticsService } from "./statistics/statistics.service";
 import { TradeHistoryService } from "./history/trade-history.service";
+import { AutoTradeService } from "./mt5/auto-trade.service";
 import { BrokerDirectoryService } from "./mt5/broker-directory";
 import { Mt5BridgeService } from "./mt5/mt5-bridge.service";
 import { Mt5Controller } from "./mt5/mt5.controller";
@@ -33,13 +44,16 @@ import { Mt5Controller } from "./mt5/mt5.controller";
     MarketDataController,
     SignalsController,
     HistoryController,
+    StatisticsController,
     Mt5Controller,
   ],
   providers: [
     MarketDataService,
     SignalsService,
     TradeHistoryService,
+    StatisticsService,
     Mt5BridgeService,
+    AutoTradeService,
     BrokerDirectoryService,
     BiquoteMarketDataProvider,
     StooqMarketDataProvider,
@@ -49,6 +63,14 @@ import { Mt5Controller } from "./mt5/mt5.controller";
     },
 
     TechnicalSignalProvider,
+    SwingDetectionService,
+    MultiTimeframeBiasService,
+    FibonacciAnalysisService,
+    VolumeProfileService,
+    ApaModelDetectionService,
+    EntryConfirmationService,
+    SignalScoringService,
+    SignalGenerationService,
     {
       provide: SIGNAL_PROVIDER,
       useExisting: TechnicalSignalProvider,

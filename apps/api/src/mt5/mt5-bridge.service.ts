@@ -5,6 +5,9 @@ import type {
   Mt5BreakEvenAction,
   Mt5BreakEvenResult,
   Mt5LoginRequest,
+  Mt5OrderRequest,
+  Mt5OrderResult,
+  Mt5Position,
   Mt5Status,
   Mt5WatchRequest,
   TradeOutcome,
@@ -316,6 +319,94 @@ export class Mt5BridgeService {
     }
   }
 
+  /**
+   * Place one market order on the linked MT5 account.
+   * The bridge sizes the lot from riskPercent and sets the stop loss.
+   */
+  async openTrade(input: Mt5OrderRequest): Promise<Mt5OrderResult> {
+    const symbol = String(input.symbol ?? "").trim().toUpperCase();
+    if (!symbol) {
+      throw new BadRequestException("The setup has no symbol.");
+    }
+    if (!(input.stopLoss > 0)) {
+      throw new BadRequestException("The setup has no stop loss.");
+    }
+    try {
+      const payload = await this.request<
+        Partial<Mt5OrderResult> & { error?: unknown; ok?: boolean }
+      >("/trade", { method: "POST", body: { ...input, symbol } }, 45_000);
+      if (payload.ok === false) {
+        throw new BadRequestException(
+          str(payload.error) ?? payload.message ?? "MT5 rejected the order.",
+        );
+      }
+      const message =
+        str(payload.message) ??
+        `Order placed on MT5 for ${symbol}${
+          typeof payload.ticket === "number" ? ` (ticket ${payload.ticket})` : ""
+        }.`;
+      this.logger.log(message);
+      return {
+        ok: true,
+        symbol: str(payload.symbol) ?? symbol,
+        side: payload.side === "sell" ? "sell" : payload.side === "buy" ? "buy" : undefined,
+        ticket: typeof payload.ticket === "number" ? payload.ticket : undefined,
+        volume: typeof payload.volume === "number" ? payload.volume : undefined,
+        price: typeof payload.price === "number" ? payload.price : undefined,
+        stopLoss: typeof payload.stopLoss === "number" ? payload.stopLoss : undefined,
+        takeProfit: typeof payload.takeProfit === "number" ? payload.takeProfit : undefined,
+        retcode: typeof payload.retcode === "number" ? payload.retcode : undefined,
+        message,
+      };
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      if (error instanceof BridgeError && error.offline) {
+        throw new BadRequestException(
+          "The MT5 bridge is offline. Start the bridge on the trading PC to trade.",
+        );
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      throw new BadRequestException(`MT5 order failed: ${message}`);
+    }
+  }
+
+  /** Read the open positions of the linked account. */
+  async positions(): Promise<Mt5Position[]> {
+    try {
+      const payload = await this.request<{ positions?: unknown }>(
+        "/positions",
+        { method: "GET" },
+        8_000,
+      );
+      const rows = Array.isArray(payload.positions) ? payload.positions : [];
+      const out: Mt5Position[] = [];
+      for (const row of rows) {
+        if (typeof row !== "object" || row === null) continue;
+        const item = row as Record<string, unknown>;
+        const ticket = num(item.ticket);
+        const symbol = str(item.symbol);
+        const entry = num(item.entry);
+        if (ticket === undefined || !symbol || entry === undefined) continue;
+        out.push({
+          ticket,
+          symbol: symbol.toUpperCase(),
+          direction: item.direction === "bearish" ? "bearish" : "bullish",
+          volume: num(item.volume) ?? 0,
+          entry,
+          stopLoss: num(item.stopLoss) ?? 0,
+          takeProfit: num(item.takeProfit) ?? 0,
+          profit: num(item.profit) ?? 0,
+          comment: str(item.comment),
+        });
+      }
+      return out;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`MT5 positions request failed: ${message}`);
+      return [];
+    }
+  }
+
   async logout(): Promise<Mt5ActionResult> {
     try {
       await this.request<unknown>("/disconnect", { method: "POST" }, 8_000);
@@ -388,12 +479,19 @@ export class Mt5BridgeService {
       iso(row.closedAt ?? row.closeTime ?? row.close_time ?? row.time_c) ?? undefined;
     const profit = num(row.profit) ?? null;
     const outcomeText = (str(row.outcome) ?? "").toLowerCase();
-    const known: TradeOutcome[] = ["tp", "sl", "break_even", "missed_entry", "open"];
-    let outcome: TradeOutcome = "open";
-    if ((known as string[]).includes(outcomeText)) {
-      outcome = outcomeText as TradeOutcome;
+    const legacyMap: Record<string, TradeOutcome> = {
+      tp: "tp3",
+      sl: "sl",
+      break_even: "tp1",
+      missed_entry: "missed_entry",
+      open: closedAt ? "active" : "pending",
+    };
+    let outcome: TradeOutcome = closedAt ? "active" : "pending";
+    if (outcomeText in legacyMap) {
+      outcome = legacyMap[outcomeText];
     } else if (closedAt) {
-      outcome = profit === null ? "tp" : profit > 0 ? "tp" : profit < 0 ? "sl" : "break_even";
+      outcome =
+        profit === null ? "tp3" : profit > 0 ? "tp3" : profit < 0 ? "sl" : "breakeven";
     }
     const riskRaw = num(row.resultR ?? row.rMultiple);
     const pipsRaw = num(row.resultPips ?? row.pips);
@@ -412,7 +510,7 @@ export class Mt5BridgeService {
       closedAt,
       closePrice,
       outcome,
-      breakEven: row.breakEven === true || outcome === "break_even",
+      breakEven: row.breakEven === true || outcome === "breakeven" || outcome === "tp1",
       resultPips: pipsRaw ?? null,
       resultR: riskRaw ?? null,
       volume: num(row.volume ?? row.lots),

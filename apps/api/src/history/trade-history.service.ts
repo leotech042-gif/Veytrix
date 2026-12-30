@@ -42,7 +42,13 @@ export class TradeHistoryService implements OnModuleDestroy {
   }
 
   /** Call on every signal scan with the live price. */
-  observe(signal: TradingSignal, price: number | undefined): void {
+  observe(
+    signal: TradingSignal,
+    price: number | undefined,
+    high?: number,
+    low?: number,
+    atMs?: number,
+  ): void {
     if (
       signal.type !== "setup" ||
       signal.entry === undefined ||
@@ -52,7 +58,7 @@ export class TradeHistoryService implements OnModuleDestroy {
     ) {
       return;
     }
-    const now = Date.now();
+    const now = atMs ?? Date.now();
     const key = keyOf(signal.instrument, signal.timeframe, signal.direction);
     let record = this.active.has(key)
       ? this.records.get(this.active.get(key) as string)
@@ -62,9 +68,11 @@ export class TradeHistoryService implements OnModuleDestroy {
       record = {
         id: `vx:${key}:${now}`,
         source: "veytrix",
+        signalId: signal.id,
         symbol: signal.instrument.toUpperCase(),
         direction: signal.direction,
         timeframe: signal.timeframe,
+        setupModel: signal.setupModel,
         entry: signal.entry,
         stopLoss: signal.stopLoss,
         initialStopLoss: signal.stopLoss,
@@ -72,7 +80,7 @@ export class TradeHistoryService implements OnModuleDestroy {
         takeProfit2: signal.takeProfit2,
         takeProfit3: signal.takeProfit3,
         openedAt: new Date(now).toISOString(),
-        outcome: "open",
+        outcome: "pending",
         breakEven: false,
         confidence: signal.confidence,
         note: signal.newsPlay ? "News play window" : undefined,
@@ -81,73 +89,110 @@ export class TradeHistoryService implements OnModuleDestroy {
       this.active.set(key, record.id);
       this.prune(now);
       this.scheduleSave();
+    } else {
+      // Keep signal identity and model up to date without changing levels after fill.
+      if (!record.signalId) record.signalId = signal.id;
+      if (!record.setupModel) record.setupModel = signal.setupModel;
     }
 
+    // Do not change original levels after the entry is filled.
     if (!record.filledAt) {
-      // Pending entry: keep the newest level set until price reaches the entry.
-      record.entry = signal.entry;
-      record.stopLoss = signal.stopLoss;
-      record.initialStopLoss = signal.stopLoss;
       record.takeProfit1 = signal.takeProfit1;
       record.takeProfit2 = signal.takeProfit2;
       record.takeProfit3 = signal.takeProfit3;
+      // Only refresh entry/SL while still pending.
+      record.entry = signal.entry;
+      record.stopLoss = signal.stopLoss;
+      record.initialStopLoss = signal.stopLoss;
+    }
+
+    const bull = record.direction === "bullish";
+    const hi = high ?? price;
+    const lo = low ?? price;
+    if (price === undefined || price <= 0) {
+      // Expiry check for pending entries.
+      if (!record.filledAt && now - Date.parse(record.openedAt) > OPEN_EXPIRY_MS) {
+        this.close(record, "expired", record.entry, now);
+      }
+      return;
+    }
+
+    if (!record.filledAt) {
       const risk = Math.max(Math.abs(record.entry - record.stopLoss), 1e-9);
-      if (price !== undefined && price > 0) {
-        const nearEntry =
-          record.direction === "bullish"
-            ? price <= record.entry + risk * 0.25
-            : price >= record.entry - risk * 0.25;
-        const tp1 = record.takeProfit1 ?? null;
-        const pastTp1 =
-          tp1 !== null &&
-          (record.direction === "bullish" ? price >= tp1 : price <= tp1);
-        if (nearEntry) {
-          record.filledAt = new Date(now).toISOString();
-        } else if (pastTp1) {
-          this.close(record, "missed_entry", tp1 as number, now);
-          return;
-        }
+      const nearEntry =
+        bull ? price <= record.entry + risk * 0.25 : price >= record.entry - risk * 0.25;
+      const tp1 = record.takeProfit1 ?? null;
+      const pastTp1 =
+        tp1 !== null && (bull ? (hi ?? price) >= tp1 : (lo ?? price) <= tp1);
+      if (nearEntry) {
+        record.filledAt = new Date(now).toISOString();
+        record.outcome = "active";
+      } else if (pastTp1) {
+        this.close(record, "missed_entry", tp1 as number, now);
+        return;
       }
       if (!record.filledAt && now - Date.parse(record.openedAt) > OPEN_EXPIRY_MS) {
-        this.close(record, "missed_entry", price ?? record.entry, now);
+        this.close(record, "expired", price, now);
         return;
       }
       return;
     }
 
-    if (price === undefined || price <= 0) return;
-    const bull = record.direction === "bullish";
+    // Active trade: evaluate targets and stop loss using candle range.
+    if (record.outcome !== "active") return;
+
+    const tp1 = record.takeProfit1 ?? null;
+    const tp2 = record.takeProfit2 ?? null;
     const tp3 = record.takeProfit3 ?? null;
-    const hitTp3 = tp3 !== null && (bull ? price >= tp3 : price <= tp3);
+    const sl = record.stopLoss;
 
-    if (!record.breakEven) {
-      const tp1 = record.takeProfit1 ?? null;
-      const hitTp1 =
-        tp1 !== null && (bull ? price >= tp1 : price <= tp1);
-      if (hitTp1) {
-        record.breakEven = true;
-        record.tp1HitAt = new Date(now).toISOString();
-        record.stopLoss = record.entry;
-      } else {
-        const hitSl = bull
-          ? price <= record.stopLoss
-          : price >= record.stopLoss;
-        if (hitSl) {
-          this.close(record, "sl", record.stopLoss, now);
-          return;
-        }
-      }
-    }
+    // Check stop loss.
+    const slHit = bull ? (lo ?? price) <= sl : (hi ?? price) >= sl;
+    // Check targets.
+    const tp1Hit = tp1 !== null && (bull ? (hi ?? price) >= tp1 : (lo ?? price) <= tp1);
+    const tp2Hit = tp2 !== null && (bull ? (hi ?? price) >= tp2 : (lo ?? price) <= tp2);
+    const tp3Hit = tp3 !== null && (bull ? (hi ?? price) >= tp3 : (lo ?? price) <= tp3);
 
-    if (hitTp3) {
-      this.close(record, "tp", tp3 as number, now);
+    // Ambiguous: SL and a TP in the same candle with no tick sequence.
+    if (slHit && (tp1Hit || tp2Hit || tp3Hit)) {
+      // Conservative: treat as stop loss hit.
+      record.ambiguous = true;
+      this.close(record, "sl", sl, now);
       return;
     }
-    if (record.breakEven) {
-      const hitEntry = bull ? price <= record.entry : price >= record.entry;
-      if (hitEntry) {
-        this.close(record, "break_even", record.entry, now);
+
+    if (!record.breakEven && tp1Hit) {
+      record.breakEven = true;
+      record.tp1HitAt = new Date(now).toISOString();
+      record.stopLoss = record.entry;
+      // Record tp1 outcome only if no further target; otherwise continue.
+    }
+
+    if (slHit) {
+      // If TP1 already hit, this is breakeven stop.
+      if (record.breakEven && !tp2Hit && !tp3Hit) {
+        this.close(record, "breakeven", record.entry, now);
+        return;
       }
+      this.close(record, "sl", sl, now);
+      return;
+    }
+
+    if (tp3Hit) {
+      record.tp3HitAt = new Date(now).toISOString();
+      this.close(record, "tp3", tp3 as number, now);
+      return;
+    }
+    if (tp2Hit && !record.tp2HitAt) {
+      record.tp2HitAt = new Date(now).toISOString();
+    }
+    if (tp1Hit && !record.tp1HitAt) {
+      record.tp1HitAt = new Date(now).toISOString();
+    }
+
+    // If TP2 hit but not TP3, keep active; store tp2 hit time.
+    if (tp2Hit && !tp3Hit) {
+      if (!record.tp2HitAt) record.tp2HitAt = new Date(now).toISOString();
     }
   }
 
@@ -165,6 +210,8 @@ export class TradeHistoryService implements OnModuleDestroy {
     record.outcome = outcome;
     record.closePrice = closePrice;
     record.closedAt = new Date(now).toISOString();
+    record.outcomeAt = new Date(now).toISOString();
+    record.priceAtOutcome = closePrice;
     const risk = Math.abs(record.entry - (record.initialStopLoss ?? record.stopLoss));
     const move =
       record.direction === "bullish"
@@ -172,6 +219,7 @@ export class TradeHistoryService implements OnModuleDestroy {
         : record.entry - closePrice;
     record.resultPips = Math.round((move / pipSize(record.entry)) * 10) / 10;
     record.resultR = risk > 0 ? Math.round((move / risk) * 100) / 100 : null;
+    record.timeToOutcomeMs = Math.max(0, now - Date.parse(record.openedAt));
     for (const [key, id] of this.active) {
       if (id === record.id) this.active.delete(key);
     }
@@ -214,6 +262,13 @@ export class TradeHistoryService implements OnModuleDestroy {
       if (!existsSync(this.file)) return;
       const parsed: unknown = JSON.parse(readFileSync(this.file, "utf8"));
       if (!Array.isArray(parsed)) return;
+      const legacyMap: Record<string, TradeOutcome> = {
+        tp: "tp3",
+        sl: "sl",
+        break_even: "tp1",
+        missed_entry: "missed_entry",
+        open: "pending",
+      };
       for (const raw of parsed) {
         if (typeof raw !== "object" || raw === null) continue;
         const record = raw as TradeRecord;
@@ -225,8 +280,21 @@ export class TradeHistoryService implements OnModuleDestroy {
         ) {
           continue;
         }
+        if (!(record.outcome in legacyMap) && !["pending","active","tp1","tp2","tp3","sl","breakeven","missed_entry","cancelled","invalidated","expired"].includes(record.outcome)) {
+          record.outcome = "pending";
+        }
+        if (record.outcome in legacyMap) {
+          record.outcome = legacyMap[record.outcome as string];
+        }
+        // Pending vs active based on filledAt.
+        if (record.outcome === "pending" && record.filledAt) {
+          record.outcome = "active";
+        }
+        if (record.outcome === "active" && !record.filledAt) {
+          record.outcome = "pending";
+        }
         this.records.set(record.id, record);
-        if (record.outcome === "open") {
+        if (record.outcome === "pending" || record.outcome === "active") {
           this.active.set(
             keyOf(record.symbol, record.timeframe, record.direction),
             record.id,

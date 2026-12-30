@@ -18,6 +18,7 @@ Environment:
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import threading
@@ -649,6 +650,281 @@ def do_history(days: int) -> tuple[int, dict[str, Any]]:
     return 200, {"ok": True, "trades": rows}
 
 
+TRADE_ACTION_DEAL = 1
+ORDER_TYPE_BUY = 0
+ORDER_TYPE_SELL = 1
+ORDER_FILLING_FOK = 0
+ORDER_FILLING_IOC = 1
+ORDER_FILLING_RETURN = 2
+ORDER_TIME_GTC = 0
+TRADE_RETCODE_INVALID_FILL = 10030
+
+# Market order used by Veytrix auto trading.
+def _resolve_symbol(symbol: str) -> str | None:
+    """Find the broker symbol, allowing suffixes such as XAUUSDm or XAUUSD.a."""
+    if mt5 is None or not symbol:
+        return None
+    wanted = _norm_symbol(symbol)
+    try:
+        if mt5.symbol_select(symbol, True):
+            return symbol
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        symbols = mt5.symbols_get() or []
+    except Exception:  # noqa: BLE001
+        return None
+    candidates: list[str] = []
+    for item in symbols:
+        name = str(getattr(item, "name", "") or "")
+        if not name:
+            continue
+        norm = _norm_symbol(name)
+        if norm == wanted:
+            return name
+        if len(norm) >= 4 and len(wanted) >= 4 and norm.startswith(wanted):
+            candidates.append(name)
+    for name in sorted(candidates, key=len):
+        try:
+            if mt5.symbol_select(name, True):
+                return name
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def _symbol_payload(info: Any) -> dict[str, Any]:
+    return {
+        "symbol": getattr(info, "name", ""),
+        "digits": int(getattr(info, "digits", 0) or 0),
+        "point": float(getattr(info, "point", 0) or 0),
+        "tickSize": float(getattr(info, "trade_tick_size", 0) or 0),
+        "tickValue": float(getattr(info, "trade_tick_value", 0) or 0),
+        "contractSize": float(getattr(info, "trade_contract_size", 0) or 0),
+        "volumeMin": float(getattr(info, "volume_min", 0) or 0),
+        "volumeMax": float(getattr(info, "volume_max", 0) or 0),
+        "volumeStep": float(getattr(info, "volume_step", 0) or 0),
+        "timeframe": "MT5",
+    }
+
+
+def _volume_for_risk(
+    info: Any,
+    balance: float,
+    risk_percent: float,
+    entry: float,
+    stop: float,
+    max_lot: float,
+) -> tuple[float | None, str]:
+    """Lot size that risks risk_percent of balance over the stop distance."""
+    step = float(getattr(info, "volume_step", 0) or 0) or 0.01
+    vmin = float(getattr(info, "volume_min", 0) or 0) or step
+    vmax = float(getattr(info, "volume_max", 0) or 0) or 100.0
+    tick_value = float(getattr(info, "trade_tick_value", 0) or 0)
+    tick_size = float(getattr(info, "trade_tick_size", 0) or 0) or float(getattr(info, "point", 0) or 0)
+    distance = abs(entry - stop)
+    if distance <= 0:
+        return None, "Stop distance is zero."
+    if tick_value <= 0 or tick_size <= 0:
+        return None, "The broker gives no tick value for this symbol. Set a lot size instead."
+    loss_per_lot = distance / tick_size * tick_value
+    if loss_per_lot <= 0:
+        return None, "Could not compute the risk per lot for this symbol."
+    risk_money = max(balance, 0.0) * max(risk_percent, 0.0) / 100.0
+    if risk_money <= 0:
+        return None, "Balance or risk percent is too small to size a trade."
+    raw = risk_money / loss_per_lot
+    volume = float(math.floor(raw / step) * step)
+    cap = vmax
+    if max_lot > 0:
+        cap = min(cap, max_lot)
+    volume = min(volume, cap)
+    if volume < vmin:
+        return None, (
+            f"The risk of {risk_percent}% needs {raw:.2f} lots, below the broker minimum "
+            f"of {vmin} lots."
+        )
+    return round(volume, 2), ""
+
+
+def do_trade(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Place one market order with a stop loss and an optional take profit."""
+    if mt5 is None:
+        return 503, {
+            "ok": False,
+            "error": "MetaTrader5 is not installed. Run: pip install MetaTrader5 on Windows.",
+        }
+    if not is_connected():
+        return 409, {"ok": False, "error": "No MT5 account is logged in."}
+
+    symbol_in = str(payload.get("symbol", "")).strip()
+    if not symbol_in:
+        return 400, {"ok": False, "error": "Symbol is required."}
+    direction = str(payload.get("direction", "")).strip().lower()
+    if direction in ("bullish", "buy", "long"):
+        is_buy = True
+    elif direction in ("bearish", "sell", "short"):
+        is_buy = False
+    else:
+        return 400, {"ok": False, "error": "Direction must be bullish or bearish."}
+
+    stop = _to_float(payload.get("stopLoss"))
+    if stop <= 0:
+        return 400, {"ok": False, "error": "A stop loss is required."}
+
+    with LOCK:
+        symbol = _resolve_symbol(symbol_in)
+        if not symbol:
+            return 400, {
+                "ok": False,
+                "error": f"Symbol {symbol_in} is not in the MT5 terminal.",
+            }
+        info = mt5.symbol_info(symbol)  # type: ignore[union-attr]
+        tick = mt5.symbol_info_tick(symbol)  # type: ignore[union-attr]
+        if info is None or tick is None:
+            return 503, {
+                "ok": False,
+                "error": f"MT5 gave no price for {symbol}. {mt5_error()}",
+            }
+        price = _to_float(getattr(tick, "ask" if is_buy else "bid", 0))
+        if price <= 0:
+            return 503, {"ok": False, "error": f"No current price for {symbol}."}
+        if is_buy and stop >= price:
+            return 400, {"ok": False, "error": "Stop loss must be below the price for a buy."}
+        if not is_buy and stop <= price:
+            return 400, {"ok": False, "error": "Stop loss must be above the price for a sell."}
+
+        take = _to_float(payload.get("takeProfit"))
+        if take > 0:
+            if is_buy and take <= price:
+                take = 0.0
+            if not is_buy and take >= price:
+                take = 0.0
+
+        risk_percent = _to_float(payload.get("riskPercent"))
+        max_lot = _to_float(payload.get("maxLot"))
+        volume = _to_float(payload.get("volume"))
+        if volume <= 0:
+            if risk_percent <= 0:
+                return 400, {"ok": False, "error": "Send a lot size or a risk percent."}
+            account = current_account()
+            balance = float((account or {}).get("balance") or 0)
+            volume, sizing_error = _volume_for_risk(
+                info, balance, risk_percent, price, stop, max_lot
+            )
+            if volume is None:
+                return 400, {"ok": False, "error": sizing_error}
+
+        magic = int(payload.get("magic") or 770077)
+        comment = str(payload.get("comment") or "Veytrix")[:26]
+        request: dict[str, Any] = {
+            "action": TRADE_ACTION_DEAL,
+            "symbol": symbol,
+            "volume": float(volume),
+            "type": ORDER_TYPE_BUY if is_buy else ORDER_TYPE_SELL,
+            "price": _round_price(symbol, price),
+            "sl": _round_price(symbol, stop),
+            "tp": _round_price(symbol, take) if take > 0 else 0.0,
+            "deviation": 20,
+            "magic": magic,
+            "comment": comment,
+            "type_time": ORDER_TIME_GTC,
+        }
+
+        filling_modes = [ORDER_FILLING_IOC, ORDER_FILLING_FOK, ORDER_FILLING_RETURN]
+        result = None
+        attempts: list[str] = []
+        for mode in filling_modes:
+            request["type_filling"] = mode
+            try:
+                result = mt5.order_send(request)  # type: ignore[union-attr]
+            except Exception as error:  # noqa: BLE001
+                attempts.append(str(error))
+                result = None
+                break
+            retcode = int(getattr(result, "retcode", 0) or 0) if result is not None else 0
+            if retcode in (TRADE_RETCODE_DONE, TRADE_RETCODE_PLACED):
+                break
+            attempts.append(str(getattr(result, "comment", "") or retcode))
+            if retcode != TRADE_RETCODE_INVALID_FILL:
+                break
+
+    if result is None:
+        return 502, {
+            "ok": False,
+            "error": f"MT5 did not answer the order. {mt5_error()}",
+        }
+    retcode = int(getattr(result, "retcode", 0) or 0)
+    if retcode not in (TRADE_RETCODE_DONE, TRADE_RETCODE_PLACED):
+        comment_text = str(getattr(result, "comment", "") or "").strip()
+        return 400, {
+            "ok": False,
+            "retcode": retcode,
+            "error": f"MT5 rejected the order {symbol}. {comment_text or '; '.join(attempts)}".strip(),
+        }
+
+    filled_price = _to_float(getattr(result, "price", 0)) or price
+    filled_volume = _to_float(getattr(result, "volume", 0)) or float(volume)
+    ticket = int(getattr(result, "order", 0) or 0) or int(getattr(result, "deal", 0) or 0)
+    if take > 0:
+        try:
+            register_watches(
+                [
+                    {
+                        "symbol": symbol,
+                        "direction": "bullish" if is_buy else "bearish",
+                        "entry": filled_price,
+                        "takeProfit1": take,
+                        "expiresAt": (
+                            datetime.now(tz=timezone.utc) + timedelta(hours=8)
+                        ).isoformat().replace("+00:00", "Z"),
+                    }
+                ]
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    return 200, {
+        "ok": True,
+        "symbol": symbol,
+        "side": "buy" if is_buy else "sell",
+        "ticket": ticket,
+        "volume": round(filled_volume, 2),
+        "price": filled_price,
+        "stopLoss": _round_price(symbol, stop),
+        "takeProfit": _round_price(symbol, take) if take > 0 else 0.0,
+        "retcode": retcode,
+        "message": (
+            f"{('Buy' if is_buy else 'Sell')} {round(filled_volume, 2)} lots {symbol} "
+            f"at {filled_price} placed on MT5."
+        ),
+    }
+
+
+def do_positions() -> tuple[int, dict[str, Any]]:
+    if mt5 is None:
+        return 503, {"ok": False, "error": "MetaTrader5 is not installed."}
+    if not is_connected():
+        return 409, {"ok": False, "error": "No MT5 account is logged in."}
+    positions = mt5.positions_get() or []  # type: ignore[union-attr]
+    rows = []
+    for position in positions:
+        rows.append(
+            {
+                "ticket": int(getattr(position, "ticket", 0) or 0),
+                "symbol": getattr(position, "symbol", "") or "",
+                "direction": _position_direction(position),
+                "volume": float(getattr(position, "volume", 0) or 0),
+                "entry": float(getattr(position, "price_open", 0) or 0),
+                "stopLoss": float(getattr(position, "sl", 0) or 0),
+                "takeProfit": float(getattr(position, "tp", 0) or 0),
+                "profit": float(getattr(position, "profit", 0) or 0),
+                "comment": (getattr(position, "comment", "") or "").strip(),
+            }
+        )
+    return 200, {"ok": True, "positions": rows}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "VeytrixMt5Bridge/1.0"
 
@@ -759,6 +1035,35 @@ class Handler(BaseHTTPRequestHandler):
                 payload = {}
             key = payload.get("key") if isinstance(payload.get("key"), str) else None
             self._send(200, {"ok": True, "active": unregister_watches(key)})
+            return
+
+        if path == "/trade" and method == "POST":
+            try:
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(payload, dict):
+                    raise ValueError("Body must be a JSON object.")
+            except Exception:  # noqa: BLE001
+                self._send(400, {"ok": False, "error": "Invalid JSON body."})
+                return
+            status, body = do_trade(payload)
+            self._send(status, body)
+            return
+
+        if path == "/positions" and method == "GET":
+            status, body = do_positions()
+            self._send(status, body)
+            return
+
+        if path == "/symbol" and method == "GET":
+            query = parse_qs(parsed.query)
+            name = str((query.get("name") or [""])[0])
+            symbol = _resolve_symbol(name)
+            info = mt5.symbol_info(symbol) if (mt5 is not None and symbol) else None
+            if info is None:
+                self._send(404, {"ok": False, "error": f"Symbol {name} not found."})
+                return
+            self._send(200, {"ok": True, "symbol": _symbol_payload(info)})
             return
 
         if path == "/history" and method == "GET":

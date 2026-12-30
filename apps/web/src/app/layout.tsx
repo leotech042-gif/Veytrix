@@ -2,7 +2,6 @@ import { Suspense, type ReactNode } from "react";
 import type { Metadata } from "next";
 import { ThemeProvider, themeBootstrapScript } from "@/components/theme-provider";
 import { WorkspaceShell } from "@/components/workspace-shell";
-import { AuthGate } from "@/components/auth-gate";
 import { VeytrixLoader } from "@/components/veytrix-loader";
 import "./globals.css";
 import "./theme-black-gold.css";
@@ -32,9 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <ThemeProvider>
           <Suspense fallback={<VeytrixLoader variant="fullscreen" />}>
-            <AuthGate>
-              <WorkspaceShell>{children}</WorkspaceShell>
-            </AuthGate>
+            <WorkspaceShell>{children}</WorkspaceShell>
           </Suspense>
         </ThemeProvider>
       </body>

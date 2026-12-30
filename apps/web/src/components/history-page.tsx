@@ -1,29 +1,49 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import type { TradeHistoryResponse, TradeOutcome, TradeRecord } from "@veytrix/shared";
 import { getTradeHistory } from "@/lib/history-api";
 import { VeytrixLoader } from "./veytrix-loader";
 import { Mt5AccountPanel } from "./mt5-account-panel";
 
 const RANGES = [
-  { value: "3y", label: "3 years" },
-  { value: "2y", label: "2 years" },
+  { value: "all", label: "All time / 3 years" },
   { value: "1y", label: "1 year" },
   { value: "6m", label: "6 months" },
   { value: "3m", label: "3 months" },
   { value: "1m", label: "1 month" },
   { value: "3w", label: "3 weeks" },
-  { value: "1w", label: "1 week" },
+  { value: "1w", label: "Last week" },
   { value: "today", label: "Today" },
 ] as const;
 
 const OUTCOME_LABEL: Record<TradeOutcome, string> = {
-  tp: "TP",
-  sl: "SL",
-  break_even: "Break even",
-  missed_entry: "Missed entry",
-  open: "Open",
+  pending: "PENDING",
+  active: "ACTIVE",
+  tp1: "TP1 HIT",
+  tp2: "TP2 HIT",
+  tp3: "TP3 HIT",
+  sl: "STOP LOSS HIT",
+  breakeven: "BREAKEVEN",
+  missed_entry: "MISSED ENTRY",
+  cancelled: "CANCELLED",
+  invalidated: "INVALIDATED",
+  expired: "EXPIRED",
+};
+
+const OUTCOME_COLOR: Record<TradeOutcome, string> = {
+  pending: "neutral",
+  active: "neutral",
+  tp1: "green",
+  tp2: "green",
+  tp3: "green",
+  sl: "red",
+  breakeven: "neutral",
+  missed_entry: "amber",
+  cancelled: "neutral",
+  invalidated: "amber",
+  expired: "amber",
 };
 
 function pipSize(price: number): number {
@@ -36,7 +56,7 @@ function pipsOf(trade: TradeRecord): number | null {
   if (typeof trade.resultPips === "number" && Number.isFinite(trade.resultPips)) {
     return trade.resultPips;
   }
-  if (trade.outcome === "open" || trade.closePrice == null) return null;
+  if ((trade.outcome === "pending" || trade.outcome === "active") || trade.closePrice == null) return null;
   const move =
     trade.direction === "bullish"
       ? trade.closePrice - trade.entry
@@ -90,9 +110,9 @@ type Stats = {
   winRate: number | null;
 };
 
-function computeStats(trades: TradeRecord[], range: string): Stats {
+export function computeStats(trades: TradeRecord[], range: string): Stats {
   const closed = trades
-    .filter((trade) => trade.outcome !== "open")
+    .filter((trade) => trade.outcome !== "pending" && trade.outcome !== "active")
     .sort(
       (a, b) =>
         Date.parse(a.closedAt ?? a.openedAt) - Date.parse(b.closedAt ?? b.openedAt),
@@ -179,7 +199,7 @@ function StatRow({
   );
 }
 
-function HistoryStatistics({
+export function HistoryStatistics({
   trades,
   range,
   rangeLabel,
@@ -288,68 +308,106 @@ function HistoryStatistics({
 }
 
 function outcomeClass(outcome: TradeOutcome): string {
-  if (outcome === "tp") return "win";
-  if (outcome === "sl" || outcome === "missed_entry") return "loss";
-  if (outcome === "break_even") return "even";
+  if (outcome === "tp1" || outcome === "tp2" || outcome === "tp3") return "win";
+  if (outcome === "sl") return "loss";
+  if (outcome === "missed_entry") return "miss";
   return "open";
 }
 
 function TradeRow({ trade }: { trade: TradeRecord }) {
+  const [expanded, setExpanded] = useState(false);
   const pips = pipsOf(trade);
   const isBuy = trade.direction === "bullish";
+  const color = OUTCOME_COLOR[trade.outcome];
   return (
-    <article className={`hist-row ${isBuy ? "buy" : "sell"}`}>
-      <div className="hist-row-top">
-        <strong>{trade.symbol}</strong>
+    <article className={`hist-row ${isBuy ? "buy" : "sell"} hist-row-compact`}>
+      <button
+        type="button"
+        className="hist-row-head"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+      >
+        <span className={`hist-result-dot ${color}`} aria-hidden="true" />
+        <strong className="hist-row-symbol">{trade.symbol}</strong>
         <span className={`hist-dir ${isBuy ? "buy" : "sell"}`}>
-          {isBuy ? "BUY" : "SELL"} · {trade.timeframe}
+          {isBuy ? "BUY" : "SELL"}
         </span>
         <span className={`hist-outcome ${outcomeClass(trade.outcome)}`}>
           {OUTCOME_LABEL[trade.outcome]}
         </span>
-      </div>
-      <div className="hist-row-grid">
-        <div>
-          <span>Opened</span>
-          <strong>{fmtDateTime(trade.openedAt)}</strong>
+        <span className="hist-row-chevron" aria-hidden="true">
+          {expanded ? "▴" : "▾"}
+        </span>
+      </button>
+      {expanded && (
+        <div className="hist-row-details">
+          <div className="hist-row-grid">
+            <div>
+              <span>Opened</span>
+              <strong>{fmtDateTime(trade.openedAt)}</strong>
+            </div>
+            <div>
+              <span>Closed</span>
+              <strong>{fmtDateTime(trade.closedAt)}</strong>
+            </div>
+            <div>
+              <span>Entry price</span>
+              <strong>{fmtPrice(trade.entry)}</strong>
+            </div>
+            <div>
+              <span>Exit price</span>
+              <strong>{fmtPrice(trade.closePrice)}</strong>
+            </div>
+            <div>
+              <span>Stop loss</span>
+              <strong>{fmtPrice(trade.stopLoss)}</strong>
+            </div>
+            <div>
+              <span>Take profit 1</span>
+              <strong>{fmtPrice(trade.takeProfit1)}</strong>
+            </div>
+            <div>
+              <span>Take profit 2</span>
+              <strong>{fmtPrice(trade.takeProfit2)}</strong>
+            </div>
+            <div>
+              <span>Take profit 3</span>
+              <strong>{fmtPrice(trade.takeProfit3)}</strong>
+            </div>
+            <div>
+              <span>Result</span>
+              <strong className={pips != null && pips > 0 ? "up" : pips != null && pips < 0 ? "down" : ""}>
+                {pips != null ? `${pips > 0 ? "+" : ""}${pips} p` : "—"}
+              </strong>
+            </div>
+            <div>
+              <span>Timeframe</span>
+              <strong>{trade.timeframe}</strong>
+            </div>
+            <div>
+              <span>Signal source</span>
+              <strong>
+                {trade.source === "mt5" ? "MT5" : "Veytrix"}
+                {trade.source === "veytrix" && trade.executedOnMt5 ? " · MT5" : ""}
+              </strong>
+            </div>
+            <div>
+              <span>Execution status</span>
+              <strong>{trade.outcome === "pending" || trade.outcome === "active" ? "Open" : "Closed"}</strong>
+            </div>
+          </div>
+          {trade.note ? <p className="hist-row-note">{trade.note}</p> : null}
         </div>
-        <div>
-          <span>Closed</span>
-          <strong>{fmtDateTime(trade.closedAt)}</strong>
-        </div>
-        <div>
-          <span>Open price</span>
-          <strong>{fmtPrice(trade.entry)}</strong>
-        </div>
-        <div>
-          <span>Close price</span>
-          <strong>{fmtPrice(trade.closePrice)}</strong>
-        </div>
-        <div>
-          <span>Result</span>
-          <strong className={pips != null && pips > 0 ? "up" : pips != null && pips < 0 ? "down" : ""}>
-            {pips != null ? `${pips > 0 ? "+" : ""}${pips} p` : "—"}
-          </strong>
-        </div>
-        <div>
-          <span>Source</span>
-          <strong>
-            {trade.source === "mt5" ? "MT5" : "Veytrix"}
-            {trade.source === "veytrix" && trade.executedOnMt5 ? " · MT5" : ""}
-          </strong>
-        </div>
-      </div>
-      {trade.note ? <p className="hist-row-note">{trade.note}</p> : null}
+      )}
     </article>
   );
 }
 
 export function HistoryPage() {
-  const [range, setRange] = useState<string>("3y");
+  const [range, setRange] = useState<string>("all");
   const [data, setData] = useState<TradeHistoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showStats, setShowStats] = useState(false);
   const [showLink, setShowLink] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -390,17 +448,12 @@ export function HistoryPage() {
           <h1>History</h1>
           <p>Veytrix {rangeLabel.toLowerCase()} · {trades.length} trades</p>
         </div>
-        <button
-          type="button"
-          className={`hist-stats-btn${showStats ? " on" : ""}`}
-          aria-pressed={showStats}
-          onClick={() => setShowStats((value) => !value)}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-            <path d="M5 20V11M12 20V4M19 20v-6" />
+        <Link href="/statistics?from=history" className="hist-stats-btn" aria-label="Open statistics">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 19V12M9 19V5M14 19v-7M19 19V9" />
           </svg>
           Statistics
-        </button>
+        </Link>
       </div>
 
       <div className="hist-ranges" role="tablist" aria-label="History range">
@@ -421,10 +474,6 @@ export function HistoryPage() {
       {loading ? <VeytrixLoader variant="inline" label="Loading history…" /> : null}
       {!loading && error ? (
         <div className="home-empty" role="alert">{error}</div>
-      ) : null}
-
-      {!loading && !error && showStats ? (
-        <HistoryStatistics trades={trades} range={range} rangeLabel={rangeLabel} />
       ) : null}
 
       {!loading && !error ? (

@@ -178,6 +178,44 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
 }
+.mt5-select {
+  cursor: pointer;
+  padding-right: 12px;
+}
+.mt5-select:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.mt5-steps {
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface-raised);
+}
+.mt5-steps summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+.mt5-steps ol {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.mt5-steps code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+  font-size: 10.5px;
+  word-break: break-word;
+}
 .mt5-row {
   display: grid;
   grid-template-columns: 1fr;
@@ -313,6 +351,70 @@
 .mt5-tag.demo {
   background: color-mix(in srgb, #f5a623 14%, transparent);
   color: #d9941a;
+}
+
+.mt5-picked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 11px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.mt5-picked > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.mt5-picked span {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.mt5-picked strong {
+  font-size: 13px;
+  font-weight: 750;
+  word-break: break-word;
+}
+.mt5-range {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.mt5-submit.danger {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  background: transparent;
+  color: var(--danger);
+}
+.mt5-trade-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+.mt5-trade-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+.mt5-trade-row strong {
+  font-size: 12px;
+  font-weight: 700;
+}
+.mt5-trade-row span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.mt5-trade-row.rejected {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
 }
 
 /* History page link button */

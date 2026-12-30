@@ -9,20 +9,28 @@ import { SignalsPage } from "./signals-page";
 import { FundamentalsPage } from "./fundamentals-page";
 import { Dashboard } from "./dashboard";
 import { HistoryPage } from "./history-page";
+import { StatisticsPage } from "./statistics-page";
+import Link from "next/link";
 import { Mt5AccountPanel } from "./mt5-account-panel";
+import { Mt5AutoTradePanel } from "./mt5-auto-trade-panel";
 
 export function SectionPage({
   section,
   symbol = "",
+  timeframe = "",
+  setupId = "",
 }: {
   section: string;
   symbol?: string;
+  timeframe?: string;
+  setupId?: string;
 }) {
   if (section === "markets") return <MarketsSection />;
-  if (section === "charts") return <ChartsSection symbol={symbol} />;
+  if (section === "charts") return <ChartsSection symbol={symbol} timeframe={timeframe} setupId={setupId} />;
   if (section === "signals") return <SignalsPage />;
   if (section === "fundamentals") return <FundamentalsPage />;
   if (section === "history") return <HistoryPage />;
+  if (section === "statistics") return <StatisticsPage />;
   if (section === "settings") return <SettingsPage />;
   if (section === "faq") return <FaqPage />;
   if (
@@ -49,8 +57,8 @@ function MarketsSection() {
   );
 }
 
-function ChartsSection({ symbol }: { symbol: string }) {
-  return <ChartTerminal initialSymbol={symbol} />;
+function ChartsSection({ symbol, timeframe, setupId }: { symbol: string; timeframe?: string; setupId?: string }) {
+  return <ChartTerminal initialSymbol={symbol} initialTimeframe={timeframe} initialSetupId={setupId} />;
 }
 
 function SettingsPage() {
@@ -67,8 +75,11 @@ function SettingsPage() {
       <h2 className="set-group-title">Broker connection</h2>
       <Mt5AccountPanel autoOpen />
       <p className="set-hint">
-        Log in with your MT5 login, broker server and password to link your account. Veytrix reads your MT5 history from the linked account. Veytrix does not send orders yet.
+        Log in with your MT5 login, broker server and password to link your account. Veytrix reads your MT5 history and can trade on the linked account through the MT5 bridge.
       </p>
+
+      <h2 className="set-group-title">Auto trading</h2>
+      <Mt5AutoTradePanel />
 
       <h2 className="set-group-title">Trading preferences</h2>
       <div className="set-card">
@@ -208,6 +219,18 @@ function SettingsPage() {
             {feed.status?.state === "connected" ? "On" : "Off"}
           </span>
         </div>
+      </div>
+
+      <h2 className="set-group-title">Statistics</h2>
+      <div className="set-card">
+        <Link href="/statistics?from=settings" className="set-row set-link-row" aria-label="Open statistics">
+          <span className="set-ico">📊</span>
+          <div className="set-body">
+            <strong>Statistics</strong>
+            <span>Trading report and performance</span>
+          </div>
+          <span className="set-chevron" aria-hidden="true">›</span>
+        </Link>
       </div>
     </div>
   );

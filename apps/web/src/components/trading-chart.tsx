@@ -22,13 +22,14 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import type { SeriesType } from "lightweight-charts";
-import type { ChartTimeframe, MarketCandle, MarketInstrument } from "@veytrix/shared";
-import { getMarketHistory } from "@/lib/market-data-api";
-import { DrawingManager, type Drawing, type DrawingKind, type DrawingStyle } from "lightweight-charts-drawing";
+import type { ChartTimeframe, MarketCandle, MarketInstrument, MarketQuote, TradingSignal } from "@veytrix/shared";
+import { getMarketHistory, getMarketQuote, getSignals } from "@/lib/market-data-api";
+import { DrawingManager, defaultStyleFor, type Drawing, type DrawingKind, type DrawingStyle } from "lightweight-charts-drawing";
 import { useHydrated, usePreferences } from "./theme-provider";
 import { useMarketFavorites } from "./market-watch";
 import { bollinger, ema, macd, rsi, sma } from "./chart/indicators";
 import { VeytrixLoader } from "./veytrix-loader";
+import { useNotifications } from "./notifications";
 
 const timeframes: { value: ChartTimeframe; label: string }[] = [
   { value: "M1", label: "1m" },
@@ -43,6 +44,9 @@ const timeframes: { value: ChartTimeframe; label: string }[] = [
 ];
 
 const intraday: ChartTimeframe[] = ["M1", "M3", "M5", "M15", "M30", "H1", "H4"];
+const timeframeMinutes: Record<string, number> = {
+  M1: 1, M3: 3, M5: 5, M15: 15, M30: 30, H1: 60, H4: 240, D1: 1440, W1: 10080,
+};
 
 const DRAWING_KIND_SET = new Set<string>([
   "horizontal-line","horizontal-ray","vertical-line","cross-line","arrow-marker",
@@ -189,9 +193,58 @@ type SeriesRefs = {
   byTime: Map<number, MarketCandle>;
 };
 
+function useTimeframeFavorites() {
+  const [favorites, setFavorites] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("veytrix.chart-timeframe-favorites.v1");
+      const value = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
+        setFavorites(value);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const toggle = (timeframe: string) => {
+    setFavorites((current) => {
+      const next = current.includes(timeframe)
+        ? current.filter((item) => item !== timeframe)
+        : [...current, timeframe];
+      try {
+        window.localStorage.setItem("veytrix.chart-timeframe-favorites.v1", JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+  return { favorites, toggle };
+}
+
+/** Candle close countdown; isolated so only this label re-renders each second. */
+function CandleCountdown({ seconds }: { seconds: number }) {
+  const [label, setLabel] = useState("");
+  useEffect(() => {
+    const tick = () => {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const remaining = Math.max(0, seconds - (nowSec % seconds));
+      const m = Math.floor(remaining / 60);
+      const s = remaining % 60;
+      setLabel(`${m}:${String(s).padStart(2, "0")}`);
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [seconds]);
+  return <span className="tv-axis-tag-time">{label}</span>;
+}
+
 export function TradingChart({
   instruments,
   initialInstrument = "",
+  initialTimeframe = "",
+  initialSetupId = "",
   compact = false,
   symbol: controlledSymbol,
   onSymbolChange,
@@ -200,6 +253,8 @@ export function TradingChart({
 }: {
   instruments: MarketInstrument[];
   initialInstrument?: string;
+  initialTimeframe?: string;
+  initialSetupId?: string;
   compact?: boolean;
   symbol?: string;
   onSymbolChange?: (symbol: string) => void;
@@ -214,9 +269,13 @@ export function TradingChart({
   const candlesRef = useRef<MarketCandle[]>([]);
   const hasFittedRef = useRef(false);
   const drawingManagerRef = useRef<DrawingManager | null>(null);
+  const setupDrawingIdsRef = useRef<string[]>([]);
+  const liveBarRef = useRef<{ time: number; open: number; high: number; low: number; close: number } | null>(null);
+  const viewKeyRef = useRef("");
+  const axisTagRef = useRef<HTMLDivElement>(null);
 
   const hydrated = useHydrated();
-  const { preferences } = usePreferences();
+  const { preferences, updatePreferences } = usePreferences();
   const { favorites, toggle: toggleFavorite } = useMarketFavorites();
   const theme = useSyncExternalStore(
     subscribeToResolvedTheme,
@@ -225,14 +284,48 @@ export function TradingChart({
   );
 
   const [localSymbol, setLocalSymbol] = useState(initialInstrument);
+  const [setupSignal, setSetupSignal] = useState<TradingSignal | null>(null);
+  const [showSetupDrawings, setShowSetupDrawings] = useState<boolean>(() => {
+    try { return window.localStorage.getItem("veytrix.show-setup-drawings.v1") !== "0"; } catch { return true; }
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem("veytrix.show-setup-drawings.v1", showSetupDrawings ? "1" : "0"); } catch { /* ignore */ }
+  }, [showSetupDrawings]);
+  const setupLinesRef = useRef<any[]>([]);
+  const { push: pushNotification } = useNotifications();
   const [timeframe, setTimeframe] = useState<ChartTimeframe>(() =>
     intraday.concat("D1", "W1").includes(preferences.defaultTimeframe)
       ? preferences.defaultTimeframe
       : "H1",
   );
-  const [chartKind, setChartKind] = useState<ChartKind>("candles");
-  const [studies, setStudies] = useState<Studies>(defaultStudies);
+  const appliedPrefsRef = useRef(false);
+  useEffect(() => {
+    if (!hydrated || appliedPrefsRef.current) return;
+    appliedPrefsRef.current = true;
+    const savedTimeframe = preferences.defaultTimeframe;
+    if (savedTimeframe && intraday.concat("D1", "W1").includes(savedTimeframe)) {
+      changeTimeframe(savedTimeframe);
+    }
+    if (!controlledSymbol && !initialInstrument && preferences.defaultInstrument) {
+      setLocalSymbol(preferences.defaultInstrument.toUpperCase());
+    }
+  }, [hydrated, preferences, controlledSymbol, initialInstrument]);
+  const [chartKind, setChartKind] = useState<ChartKind>(() => {
+    try { const v = window.localStorage.getItem("veytrix.chart-kind.v1"); if (v === "candles" || v === "line" || v === "area") return v; } catch { /* ignore */ }
+    return "candles";
+  });
+  const [studies, setStudies] = useState<Studies>(() => {
+    try {
+      const raw = window.localStorage.getItem("veytrix.studies.v1");
+      if (raw) {
+        const v = JSON.parse(raw);
+        if (v && typeof v === "object") return { ...defaultStudies, ...v };
+      }
+    } catch { /* ignore */ }
+    return defaultStudies;
+  });
   const [candles, setCandles] = useState<MarketCandle[]>([]);
+  const [quote, setQuote] = useState<MarketQuote | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -245,6 +338,50 @@ export function TradingChart({
   const [pickerSearch, setPickerSearch] = useState("");
   const [drawSearch, setDrawSearch] = useState("");
   const [activeTool, setActiveTool] = useState<DrawingKind | null>(null);
+  const timeframeFavoritesState = useTimeframeFavorites();
+  const timeframeFavorites = timeframeFavoritesState.favorites;
+  const toggleTimeframeFavorite = timeframeFavoritesState.toggle;
+
+  const [drawingFavorites, setDrawingFavorites] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("veytrix.drawing-favorites.v1");
+      const value = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
+        setDrawingFavorites(value);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const toggleDrawingFavorite = (kind: string) => {
+    setDrawingFavorites((current) => {
+      const next = current.includes(kind)
+        ? current.filter((item) => item !== kind)
+        : [...current, kind];
+      try {
+        window.localStorage.setItem("veytrix.drawing-favorites.v1", JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+  const [showDrawingFavorites, setShowDrawingFavorites] = useState<boolean>(false);
+  useEffect(() => {
+    try {
+      setShowDrawingFavorites(window.localStorage.getItem("veytrix.show-drawing-favorites.v1") === "1");
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("veytrix.show-drawing-favorites.v1", showDrawingFavorites ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }, [showDrawingFavorites]);
   const [selectedDrawings, setSelectedDrawings] = useState<string[]>([]);
   const [selectedDrawing, setSelectedDrawing] = useState<Drawing | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set(["Lines"]));
@@ -254,6 +391,42 @@ export function TradingChart({
   const [editFill, setEditFill] = useState(false);
   const [editFillColor, setEditFillColor] = useState("#2962ff");
   const [editTransparency, setEditTransparency] = useState(80);
+  const [editLocked, setEditLocked] = useState(false);
+  const [drawMoreOpen, setDrawMoreOpen] = useState(false);
+
+  // Fetch the setup identified by the route (View Chart) so its levels can be drawn.
+  // Poll it so TP hits and stop shifts from the engine reach the chart, and fall
+  // back to the signal saved by the Signal Room when a scan no longer returns it.
+  useEffect(() => {
+    if (!initialSetupId) { setSetupSignal(null); return; }
+    let active = true;
+    let timer: number | undefined;
+    const readCached = (): TradingSignal | null => {
+      try {
+        const raw = window.sessionStorage.getItem("veytrix.view-setup.v1");
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as TradingSignal;
+        return parsed && parsed.id === initialSetupId ? parsed : null;
+      } catch {
+        return null;
+      }
+    };
+    const load = async () => {
+      let found: TradingSignal | null = null;
+      try {
+        const list = await getSignals({ instrument: (controlledSymbol ?? localSymbol ?? initialInstrument) });
+        if (!active) return;
+        found = list.find((s) => s.id === initialSetupId) ?? null;
+      } catch {
+        found = null;
+      }
+      if (!active) return;
+      setSetupSignal(found ?? readCached());
+      if (active) timer = window.setTimeout(load, 20_000);
+    };
+    void load();
+    return () => { active = false; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [initialSetupId, controlledSymbol, localSymbol, initialInstrument]);
 
   const wanted = controlledSymbol ?? localSymbol;
   const activeInstrument =
@@ -276,9 +449,27 @@ export function TradingChart({
   const setSymbol = (next: string) => {
     setLocalSymbol(next);
     onSymbolChange?.(next);
+    updatePreferences({ defaultInstrument: next.toUpperCase() });
     setPickerOpen(false);
     setPickerSearch("");
   };
+
+  const changeTimeframe = (next: ChartTimeframe) => {
+    setTimeframe(next);
+    updatePreferences({ defaultTimeframe: next });
+  };
+
+  // Apply route-provided timeframe once.
+  const appliedTfRef = useRef(false);
+  useEffect(() => {
+    if (appliedTfRef.current) return;
+    if (!initialTimeframe) return;
+    const tf = initialTimeframe as ChartTimeframe;
+    if (intraday.concat("D1", "W1").includes(tf)) {
+      appliedTfRef.current = true;
+      changeTimeframe(tf);
+    }
+  }, [initialTimeframe]);
 
   // ------- candles -------
   useEffect(() => {
@@ -371,7 +562,28 @@ export function TradingChart({
       }
 
       if (!hasFittedRef.current && data.length) {
-        s.chart.timeScale().fitContent();
+        const ts = s.chart.timeScale();
+        let restored = false;
+        // Keep the user's zoom and scroll position across reloads and setting changes.
+        try {
+          const raw = window.localStorage.getItem(viewKeyRef.current);
+          if (raw) {
+            const saved = JSON.parse(raw) as { from?: unknown; to?: unknown };
+            const from = Number(saved.from);
+            const to = Number(saved.to);
+            if (Number.isFinite(from) && Number.isFinite(to)) {
+              const safeFrom = Math.max(from, -5);
+              const safeTo = Math.min(to, data.length + 12);
+              if (safeTo - safeFrom >= 5) {
+                ts.setVisibleLogicalRange({ from: safeFrom, to: safeTo });
+                restored = true;
+              }
+            }
+          }
+        } catch {
+          restored = false;
+        }
+        if (!restored) ts.fitContent();
         hasFittedRef.current = true;
       }
     },
@@ -391,6 +603,8 @@ export function TradingChart({
     drawingManagerRef.current = null;
     seriesRef.current = { chart: null, main: null, sma: null, ema: null, bollinger: [], volume: null, rsi: null, macd: null, byTime: new Map() };
     hasFittedRef.current = false;
+    liveBarRef.current = null;
+    viewKeyRef.current = `veytrix.chart-view.v1.${symbol}.${timeframe}`;
 
     const light = theme === "light";
     const background = light ? "#ffffff" : preferences.chartBackground;
@@ -402,6 +616,18 @@ export function TradingChart({
 
     const chart = createChart(container, {
       autoSize: true,
+      handleScale: {
+        mouseWheel: true,
+        pinch: true,
+        axisPressedMouseMove: { time: true, price: true },
+        axisDoubleClickReset: { time: true, price: true },
+      },
+      handleScroll: {
+        mouseWheel: true,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: true,
+      },
       layout: {
         background: { type: ColorType.Solid, color: background },
         textColor,
@@ -540,12 +766,38 @@ export function TradingChart({
     };
 
     if (mainSeries) {
+      try { mainSeries.applyOptions({ lastValueVisible: false }); } catch { /* ignore */ }
       const manager = new DrawingManager(chart, mainSeries, {
         magnet: "weak",
         interval: timeframe,
       });
       manager.setInterval(timeframe);
       manager.on("tool", (kind) => setActiveTool(kind));
+      const drawingsKey = `veytrix.drawings.${symbol}.${timeframe}`;
+      const saveDrawings = () => {
+        try {
+          const userDrawings = manager
+            .drawings()
+            .filter((d) => !setupDrawingIdsRef.current.includes(d.id));
+          window.localStorage.setItem(drawingsKey, JSON.stringify(userDrawings));
+        } catch { /* ignore */ }
+      };
+      manager.on("change", saveDrawings);
+      manager.on("add", saveDrawings);
+      manager.on("update", saveDrawings);
+      manager.on("remove", saveDrawings);
+      // Restore previously saved drawings.
+      try {
+        const raw = window.localStorage.getItem(drawingsKey);
+        if (raw) {
+          const list = JSON.parse(raw);
+          if (Array.isArray(list)) {
+            for (const d of list) {
+              try { manager.add(d); } catch { /* ignore */ }
+            }
+          }
+        }
+      } catch { /* ignore */ }
       manager.on("textEdit", (d: Drawing) => {
         const text = window.prompt("Drawing text", d.text ?? "");
         if (text !== null) {
@@ -562,9 +814,11 @@ export function TradingChart({
       });
       manager.on("selection", (ids) => {
         setSelectedDrawings([...ids]);
+        setDrawMoreOpen(false);
         if (ids.length === 1) {
           const d = manager.get(ids[0]) ?? null;
           setSelectedDrawing(d);
+          setEditLocked(Boolean(d?.locked));
           if (d?.style) {
             setEditColor(d.style.color ?? "#2962ff");
             setEditWidth(d.style.width ?? 2);
@@ -581,12 +835,23 @@ export function TradingChart({
           }
         } else {
           setSelectedDrawing(null);
+          setEditLocked(false);
         }
       });
       drawingManagerRef.current = manager;
     }
 
-    chart.timeScale().fitContent();
+    // Remember the visible range so a refresh or setting change keeps the zoom.
+    chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+      try {
+        const range = chart.timeScale().getVisibleLogicalRange();
+        if (!range || !Number.isFinite(range.from) || !Number.isFinite(range.to)) return;
+        window.localStorage.setItem(
+          viewKeyRef.current,
+          JSON.stringify({ from: Math.round(range.from * 100) / 100, to: Math.round(range.to * 100) / 100 }),
+        );
+      } catch { /* ignore */ }
+    });
 
     chart.subscribeClick(() => {
       setMenuOpen(null);
@@ -633,9 +898,344 @@ export function TradingChart({
   ]);
 
   useEffect(() => {
+    try { window.localStorage.setItem("veytrix.studies.v1", JSON.stringify(studies)); } catch { /* ignore */ }
+  }, [studies]);
+  useEffect(() => {
+    try { window.localStorage.setItem("veytrix.chart-kind.v1", chartKind); } catch { /* ignore */ }
+  }, [chartKind]);
+  useEffect(() => {
     candlesRef.current = candles;
     applyData(candles);
   }, [candles, applyData]);
+
+  // Live quote for the active symbol through one small request.
+  useEffect(() => {
+    if (!symbol) { setQuote(null); return; }
+    let active = true;
+    setQuote((current) =>
+      current && current.instrument.toUpperCase() === symbol.toUpperCase() ? current : null,
+    );
+    const load = async () => {
+      if (document.visibilityState === "hidden") return;
+      try {
+        const found = await getMarketQuote(symbol);
+        if (active && found) setQuote(found);
+      } catch {
+        /* keep the last good quote on a failed tick */
+      }
+    };
+    void load();
+    const id = window.setInterval(() => { void load(); }, 2000);
+    return () => { active = false; window.clearInterval(id); };
+  }, [symbol]);
+
+  const livePrice =
+    quote && (!quote.instrument || quote.instrument.toUpperCase() === symbol.toUpperCase())
+      ? quote.last
+      : undefined;
+  const displayPrice =
+    livePrice ?? (candles.length ? candles[candles.length - 1].close : undefined);
+
+  // Push live price ticks into the last candle so the chart moves in real time.
+  useEffect(() => {
+    const s = seriesRef.current;
+    const price = livePrice;
+    if (!s.chart || !s.main || price === undefined || !Number.isFinite(price) || price <= 0) return;
+    const step = (timeframeMinutes[timeframe] ?? 15) * 60;
+    const nowSec = Math.floor(Date.now() / 1000);
+    // Use the local clock for the candle bucket so the bar and its countdown agree.
+    const bucket = Math.floor(nowSec / step) * step;
+    const history = candlesRef.current;
+    const last = history[history.length - 1];
+    const lastTime = last ? toUnixSeconds(last.time) : null;
+    try {
+      if (chartKind === "candles") {
+        if (lastTime === null || !last) return;
+        if (bucket > lastTime && bucket - lastTime <= step * 3) {
+          const prev =
+            liveBarRef.current && liveBarRef.current.time === bucket
+              ? liveBarRef.current
+              : { time: bucket, open: price, high: price, low: price, close: price };
+          const bar = {
+            time: bucket as UTCTimestamp,
+            open: prev.open,
+            high: Math.max(prev.high, price),
+            low: Math.min(prev.low, price),
+            close: price,
+          };
+          liveBarRef.current = { ...bar, time: bucket };
+          s.main.update(bar);
+        } else {
+          const base =
+            liveBarRef.current && liveBarRef.current.time === lastTime
+              ? liveBarRef.current
+              : { time: lastTime, open: last.open, high: last.high, low: last.low, close: last.close };
+          const bar = {
+            time: lastTime as UTCTimestamp,
+            open: base.open,
+            high: Math.max(base.high, price),
+            low: Math.min(base.low, price),
+            close: price,
+          };
+          liveBarRef.current = { ...bar, time: lastTime };
+          s.main.update(bar);
+        }
+      } else if (lastTime !== null) {
+        s.main.update({ time: lastTime as UTCTimestamp, value: price });
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [
+    livePrice,
+    candles,
+    timeframe,
+    chartKind,
+    symbol,
+    applyData,
+    studies,
+    theme,
+    preferences.bullishColor,
+    preferences.bearishColor,
+    preferences.chartBackground,
+  ]);
+
+  // Keep the live price + countdown tag on the right price axis at the last price.
+  useEffect(() => {
+    const chart = chartRef.current;
+    const main = seriesRef.current.main;
+    const tag = axisTagRef.current;
+    if (!chart || !main || !tag || displayPrice === undefined) return;
+    const update = () => {
+      try {
+        const y = main.priceToCoordinate(displayPrice);
+        const width = chart.priceScale("right").width();
+        if (y === null || !Number.isFinite(y)) {
+          tag.style.visibility = "hidden";
+          return;
+        }
+        tag.style.top = `${Math.round(y * 2) / 2}px`;
+        tag.style.setProperty("--axis-w", `${Math.round(width)}px`);
+        tag.style.visibility = "visible";
+      } catch {
+        tag.style.visibility = "hidden";
+      }
+    };
+    update();
+    const ts = chart.timeScale();
+    ts.subscribeVisibleLogicalRangeChange(update);
+    const id = window.setInterval(update, 500);
+    window.addEventListener("resize", update);
+    return () => {
+      ts.unsubscribeVisibleLogicalRangeChange(update);
+      window.clearInterval(id);
+      window.removeEventListener("resize", update);
+    };
+  }, [
+    displayPrice,
+    symbol,
+    timeframe,
+    chartKind,
+    studies,
+    theme,
+    applyData,
+    preferences.bullishColor,
+    preferences.bearishColor,
+    preferences.chartBackground,
+  ]);
+
+  // Setup levels, target hits and trailing stop for the drawn setup.
+  const setupLevels = useMemo(() => {
+    if (!setupSignal || setupSignal.type !== "setup") return null;
+    const entry = setupSignal.entry;
+    const initialSl = setupSignal.initialStopLoss ?? setupSignal.stopLoss;
+    const tp1 = setupSignal.takeProfit1 ?? setupSignal.takeProfit;
+    const tp2 = setupSignal.takeProfit2;
+    const tp3 = setupSignal.takeProfit3 ?? setupSignal.takeProfit ?? tp2 ?? tp1;
+    if (typeof entry !== "number" || typeof initialSl !== "number") return null;
+    return { entry, initialSl, tp1, tp2, tp3, isLong: setupSignal.direction === "bullish" };
+  }, [setupSignal]);
+
+  const serverStage = setupSignal?.tp3Hit ? 3 : setupSignal?.tp2Hit ? 2 : setupSignal?.tp1Hit ? 1 : 0;
+
+  const setupStage = useMemo(() => {
+    if (!setupLevels) return 0;
+    let stage = serverStage;
+    const price = quote?.last ?? (candles.length ? candles[candles.length - 1].close : undefined);
+    if (typeof price === "number" && price > 0) {
+      const hit = (level?: number) =>
+        typeof level === "number" && (setupLevels.isLong ? price >= level : price <= level);
+      if (stage < 1 && hit(setupLevels.tp1)) stage = 1;
+      if (stage < 2 && stage >= 1 && hit(setupLevels.tp2)) stage = 2;
+      if (stage < 3 && stage >= 2 && hit(setupLevels.tp3)) stage = 3;
+    }
+    return stage;
+  }, [setupLevels, serverStage, quote, candles]);
+
+  const effectiveStop = useMemo(() => {
+    if (!setupLevels) return undefined;
+    if (setupStage >= 3) return setupLevels.tp2 ?? setupLevels.tp1;
+    if (setupStage === 2) return setupLevels.tp1;
+    if (setupStage === 1) return setupLevels.entry;
+    return setupLevels.initialSl;
+  }, [setupLevels, setupStage]);
+
+  // Drop an alert when a target is reached and the stop shifts.
+  const notifiedRef = useRef<{ id: string; stage: number }>({ id: "", stage: 0 });
+  const notifyRef = useRef(pushNotification);
+  notifyRef.current = pushNotification;
+  useEffect(() => {
+    if (!setupSignal || !setupLevels) return;
+    if (notifiedRef.current.id !== setupSignal.id) {
+      notifiedRef.current = { id: setupSignal.id, stage: serverStage };
+    }
+    const previous = notifiedRef.current.stage;
+    if (setupStage <= previous) return;
+    const sym = setupSignal.instrument.toUpperCase();
+    const href = `/charts?symbol=${encodeURIComponent(sym)}&timeframe=${encodeURIComponent(setupSignal.timeframe)}&setupId=${encodeURIComponent(setupSignal.id)}`;
+    const baseId = `${setupSignal.instrument}:${setupSignal.timeframe}:${setupSignal.direction}:${setupLevels.entry}`;
+    for (let stage = previous + 1; stage <= setupStage; stage += 1) {
+      if (stage === 1) {
+        notifyRef.current({
+          id: `tp1:${baseId}`,
+          kind: "tp",
+          title: `TP 1 hit · ${sym}`,
+          body: `Break even set. Stop loss moved to entry ${setupLevels.entry}.`,
+          href,
+        });
+      } else if (stage === 2) {
+        notifyRef.current({
+          id: `tp2:${baseId}`,
+          kind: "tp",
+          title: `TP 2 hit · ${sym}`,
+          body: `Stop loss moved to TP 1${setupLevels.tp1 != null ? ` (${setupLevels.tp1})` : ""}.`,
+          href,
+        });
+      } else {
+        notifyRef.current({
+          id: `tp3:${baseId}`,
+          kind: "tp",
+          title: `TP 3 hit (full target) · ${sym}`,
+          body: `Full target reached. Stop loss moved to TP 2${setupLevels.tp2 != null ? ` (${setupLevels.tp2})` : ""}.`,
+          href,
+        });
+      }
+    }
+    notifiedRef.current.stage = setupStage;
+  }, [setupStage, setupSignal, setupLevels, serverStage]);
+
+  // Draw setup levels (entry, current SL, TPs) as horizontal price lines.
+  useEffect(() => {
+    const series = seriesRef.current?.main;
+    if (!series) return;
+    for (const line of setupLinesRef.current) {
+      try { series.removePriceLine(line); } catch { /* ignore */ }
+    }
+    setupLinesRef.current = [];
+    if (!showSetupDrawings || !setupSignal || !setupLevels) return;
+    const entry = setupLevels.entry;
+    const pip = (price: number) => (price >= 1000 ? 0.1 : price >= 10 ? 0.01 : 0.0001);
+    const ps = pip(entry);
+    const pipsOf = (price: number) => Math.round((Math.abs(price - entry) / ps) * 10) / 10;
+    const side = setupLevels.isLong ? "Long" : "Short";
+    const stopTitle =
+      setupStage === 0
+        ? `SL (-${pipsOf(setupLevels.initialSl)} pips)`
+        : setupStage === 1
+          ? "SL · Break even"
+          : setupStage === 2
+            ? "SL · TP1 locked"
+            : "SL · TP2 locked";
+    const levels: { price: number | undefined; color: string; title: string; solid: boolean }[] = [
+      { price: entry, color: "#2962ff", title: `${side} · Entry`, solid: false },
+      { price: effectiveStop, color: "#e85d6a", title: stopTitle, solid: true },
+      {
+        price: setupLevels.tp1,
+        color: "#3dba8a",
+        title: `TP1${setupStage >= 1 ? " ✓" : ""}${setupLevels.tp1 != null ? ` (+${pipsOf(setupLevels.tp1)} pips)` : ""}`,
+        solid: setupStage >= 1,
+      },
+      {
+        price: setupLevels.tp2,
+        color: "#3dba8a",
+        title: `TP2${setupStage >= 2 ? " ✓" : ""}${setupLevels.tp2 != null ? ` (+${pipsOf(setupLevels.tp2)} pips)` : ""}`,
+        solid: setupStage >= 2,
+      },
+      {
+        price: setupLevels.tp3,
+        color: "#3dba8a",
+        title: `TP3${setupStage >= 3 ? " ✓" : ""}${setupLevels.tp3 != null ? ` (+${pipsOf(setupLevels.tp3)} pips)` : ""}`,
+        solid: setupStage >= 3,
+      },
+    ];
+    for (const lvl of levels) {
+      if (typeof lvl.price !== "number" || !Number.isFinite(lvl.price)) continue;
+      try {
+        const line = series.createPriceLine({
+          price: lvl.price,
+          color: lvl.color,
+          lineWidth: lvl.solid ? 2 : 1,
+          lineStyle: lvl.solid ? 0 : 2,
+          axisLabelVisible: true,
+          title: lvl.title,
+        });
+        setupLinesRef.current.push(line);
+      } catch { /* ignore */ }
+    }
+    return () => {
+      for (const line of setupLinesRef.current) {
+        try { series.removePriceLine(line); } catch { /* ignore */ }
+      }
+      setupLinesRef.current = [];
+    };
+  }, [setupSignal, setupLevels, setupStage, effectiveStop, showSetupDrawings, symbol, timeframe]);
+
+  // Draw the Long/Short position tool for the setup.
+  useEffect(() => {
+    const mgr = drawingManagerRef.current;
+    if (!mgr) return;
+    for (const id of setupDrawingIdsRef.current) {
+      try { mgr.remove(id); } catch { /* ignore */ }
+    }
+    setupDrawingIdsRef.current = [];
+    if (!showSetupDrawings || !setupSignal || !setupLevels) return;
+    const { entry, initialSl, tp3, isLong } = setupLevels;
+    if (typeof entry !== "number" || typeof initialSl !== "number" || typeof tp3 !== "number") return;
+    const last = candles[candles.length - 1];
+    const lastTime = last ? toUnixSeconds(last.time) : null;
+    if (lastTime === null) return;
+    const step = (timeframeMinutes[timeframe] ?? 15) * 60;
+    // Start the box where the setup was issued (or a few bars back) and run it to now.
+    let anchorTime = lastTime - step * 8;
+    const createdMs = Date.parse(setupSignal.createdAt);
+    if (Number.isFinite(createdMs)) {
+      const createdSec = Math.floor(createdMs / 1000);
+      const anchor = [...candles]
+        .reverse()
+        .find((c) => (toUnixSeconds(c.time) ?? Number.POSITIVE_INFINITY) <= createdSec + step);
+      const anchorSec = anchor ? toUnixSeconds(anchor.time) : null;
+      if (anchorSec !== null && anchorSec < lastTime) anchorTime = anchorSec;
+    }
+    const endTime = Math.max(lastTime + step, anchorTime + step * 4);
+    const kind = isLong ? "long-position" : "short-position";
+    try {
+      const id = mgr.add({
+        kind,
+        points: [
+          { time: anchorTime as any, price: entry },
+          { time: endTime as any, price: entry },
+        ],
+        style: {
+          ...defaultStyleFor(kind as DrawingKind),
+          stopLevel: Math.abs(entry - initialSl),
+          profitLevel: Math.abs(tp3 - entry),
+          stopColor: "#e85d6a",
+          targetColor: "#3dba8a",
+        },
+      } as any);
+      if (typeof id === "string") setupDrawingIdsRef.current.push(id);
+    } catch { /* ignore */ }
+  }, [setupSignal, setupLevels, showSetupDrawings, candles, timeframe]);
 
   useEffect(() => {
     const sync = () => setFullScreen(document.fullscreenElement === panelRef.current);
@@ -658,19 +1258,62 @@ export function TradingChart({
     return () => document.removeEventListener("click", handler);
   }, [menuOpen, pickerOpen]);
 
+  const resetChartView = useCallback(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    try {
+      chart.priceScale("right").setAutoScale(true);
+      chart.timeScale().fitContent();
+      try { window.localStorage.removeItem(viewKeyRef.current); } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const armDrawTool = (kind: DrawingKind | null) => {
+    drawingManagerRef.current?.setTool(kind);
+    setActiveTool(kind);
+  };
+
+  const removeSelectedDrawings = () => {
+    const mgr = drawingManagerRef.current;
+    if (!mgr) return;
+    for (const id of selectedDrawings) {
+      if (setupDrawingIdsRef.current.includes(id)) continue;
+      try { mgr.remove(id); } catch { /* ignore */ }
+    }
+    mgr.select([]);
+    setSelectedDrawings([]);
+    setSelectedDrawing(null);
+  };
+
   const toggleFullScreen = () => {
     const panel = panelRef.current;
     if (!panel) return;
+    if (fullScreen && !document.fullscreenElement) {
+      setFullScreen(false);
+      return;
+    }
     if (document.fullscreenElement === panel) {
-      void document.exitFullscreen();
+      void document.exitFullscreen().catch(() => setFullScreen(false));
+      return;
+    }
+    if (document.fullscreenElement && document.fullscreenElement !== panel) {
+      void document.exitFullscreen().then(() => panel.requestFullscreen?.()).catch(() => setFullScreen(false));
       return;
     }
     if (typeof panel.requestFullscreen !== "function") {
       setFullScreen((current) => !current);
       return;
     }
-    void panel.requestFullscreen().catch(() => setFullScreen(true));
+    void panel.requestFullscreen().then(() => setFullScreen(true)).catch(() => setFullScreen(true));
   };
+  // Keep state in sync if fullscreen exits via Escape.
+  useEffect(() => {
+    const sync = () => setFullScreen(document.fullscreenElement === panelRef.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
 
   // selected drawing helpers (kept in state to avoid ref access during render)
 
@@ -791,11 +1434,22 @@ export function TradingChart({
               type="button"
               className={timeframe === item.value ? "selected" : ""}
               onClick={() => {
-                setTimeframe(item.value);
+                changeTimeframe(item.value);
                 setMenuOpen(null);
               }}
             >
               {item.label}
+              <span
+                role="button"
+                tabIndex={0}
+                className={"tv-time-star" + (timeframeFavorites.includes(item.value) ? " on" : "")}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  toggleTimeframeFavorite(item.value);
+                }}
+              >
+                {timeframeFavorites.includes(item.value) ? "★" : "☆"}
+              </span>
             </button>
           ))}
         </div>
@@ -871,6 +1525,18 @@ export function TradingChart({
                           >
                             <span className="tv-draw-tool-icon">{tool.icon}</span>
                             {tool.label}
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              className={"tv-draw-star" + (drawingFavorites.includes(tool.kind) ? " on" : "")}
+                              aria-label={drawingFavorites.includes(tool.kind) ? "Remove from favourites" : "Add to favourites"}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                toggleDrawingFavorite(tool.kind);
+                              }}
+                            >
+                              {drawingFavorites.includes(tool.kind) ? "★" : "☆"}
+                            </span>
                           </button>
                         ))}
                       </div>
@@ -915,6 +1581,20 @@ export function TradingChart({
           </button>
         ) : null}
         <div className="tv-symbol-wrap">
+          {favorites.length > 0 ? (
+            <div className="tv-symbol-fav-pairs" role="tablist" aria-label="Favourite pairs">
+              {favorites.map((pair) => (
+                <button
+                  key={pair}
+                  type="button"
+                  className={"tv-symbol-fav-pair" + (pair.toUpperCase() === symbol.toUpperCase() ? " active" : "")}
+                  onClick={() => setSymbol(pair)}
+                >
+                  {pair}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <button
             type="button"
             className="tv-symbol-button"
@@ -982,16 +1662,38 @@ export function TradingChart({
           ) : null}
         </div>
         <div className="tv-intervals">
-          {timeframes.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              className={"tv-interval" + (timeframe === item.value ? " active" : "")}
-              onClick={() => setTimeframe(item.value)}
-            >
-              {item.label}
-            </button>
-          ))}
+          {timeframeFavorites.length > 0
+            ? timeframeFavorites.map((tf) => (
+                <button
+                  key={tf}
+                  type="button"
+                  className={"tv-interval" + (tf === timeframe ? " active" : "")}
+                  onClick={() => changeTimeframe(tf as ChartTimeframe)}
+                >
+                  {timeframes.find((item) => item.value === tf)?.label ?? tf}
+                </button>
+              ))
+            : timeframes.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  className={"tv-interval" + (timeframe === item.value ? " active" : "")}
+                  onClick={() => changeTimeframe(item.value)}
+                >
+                  {item.label}
+                </button>
+              ))}
+          <button
+            type="button"
+            className={"tv-interval tv-interval-more" + (menuOpen === "interval" ? " active" : "")}
+            onClick={() =>
+              setMenuOpen((current) => (current === "interval" ? null : "interval"))
+            }
+            aria-label="All timeframes"
+            title="All timeframes"
+          >
+            ⋯
+          </button>
         </div>
         <div className="tv-chart-actions">
           <button
@@ -1023,6 +1725,24 @@ export function TradingChart({
           </button>
           <button
             type="button"
+            className={"tv-action" + (showSetupDrawings ? " active" : "")}
+            onClick={() => setShowSetupDrawings((v) => !v)}
+            aria-pressed={showSetupDrawings}
+            title="Show or hide setup drawings"
+          >
+            ◎ <span className="tv-action-label">Setups</span>
+          </button>
+          <button
+            type="button"
+            className="tv-action"
+            onClick={resetChartView}
+            aria-label="Reset chart view"
+            title="Reset chart view"
+          >
+            ↺ <span className="tv-action-label">Reset</span>
+          </button>
+          <button
+            type="button"
             className="tv-action"
             onClick={toggleFullScreen}
             aria-label={fullScreen ? "Exit full screen" : "Full screen chart"}
@@ -1032,7 +1752,8 @@ export function TradingChart({
         </div>
       </div>
 
-      <div className="chart-canvas-wrap">
+
+      <div className="chart-canvas-wrap" style={{ minHeight: 420 }}>
         <div className="tv-legend">
           <span className="tv-legend-symbol">{symbol}</span>
           <span className="tv-legend-interval">{intervalLabel}</span>
@@ -1063,6 +1784,327 @@ export function TradingChart({
           <img src="/logo.svg" alt="" width={56} height={56} />
           <span>VEYTRIX</span>
         </div>
+
+        {displayPrice !== undefined ? (
+          <div
+            ref={axisTagRef}
+            className="tv-axis-tag"
+            aria-label={`${symbol} live price and candle time left`}
+            style={{ visibility: "hidden" }}
+          >
+            <div className="tv-axis-tag-row">
+              <span className="tv-axis-tag-sym">{symbol}</span>
+              <span className="tv-axis-tag-price">{formatPrice(displayPrice, precision)}</span>
+            </div>
+            <CandleCountdown seconds={(timeframeMinutes[timeframe] ?? 15) * 60} />
+          </div>
+        ) : null}
+
+        {!selectedDrawing ? (
+        <div className="tv-draw-float" role="toolbar" aria-label="Quick drawing tools">
+          <button
+            type="button"
+            className={activeTool === null ? "active" : ""}
+            onClick={() => armDrawTool(null)}
+            title="Cursor"
+            aria-label="Cursor"
+          >
+            ↖
+          </button>
+          <button
+            type="button"
+            className={activeTool === "trend-line" ? "active" : ""}
+            onClick={() => armDrawTool("trend-line")}
+            title="Trend line"
+            aria-label="Trend line"
+          >
+            ╱
+          </button>
+          <button
+            type="button"
+            className={activeTool === "horizontal-line" ? "active" : ""}
+            onClick={() => armDrawTool("horizontal-line")}
+            title="Horizontal line"
+            aria-label="Horizontal line"
+          >
+            ─
+          </button>
+          <button
+            type="button"
+            className={activeTool === "horizontal-ray" ? "active" : ""}
+            onClick={() => armDrawTool("horizontal-ray")}
+            title="Horizontal ray"
+            aria-label="Horizontal ray"
+          >
+            ━
+          </button>
+          <span className="tv-draw-float-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className={activeTool === "rectangle" ? "active" : ""}
+            onClick={() => armDrawTool("rectangle")}
+            title="Rectangle"
+            aria-label="Rectangle"
+          >
+            □
+          </button>
+          <button
+            type="button"
+            className={activeTool === "fib-retracement" ? "active" : ""}
+            onClick={() => armDrawTool("fib-retracement")}
+            title="Fib retracement"
+            aria-label="Fib retracement"
+          >
+            φ
+          </button>
+          <span className="tv-draw-float-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className={activeTool === "long-position" ? "active" : ""}
+            onClick={() => armDrawTool("long-position")}
+            title="Long position"
+            aria-label="Long position"
+          >
+            ▲
+          </button>
+          <button
+            type="button"
+            className={activeTool === "short-position" ? "active" : ""}
+            onClick={() => armDrawTool("short-position")}
+            title="Short position"
+            aria-label="Short position"
+          >
+            ▼
+          </button>
+          <button
+            type="button"
+            className={activeTool === "text" ? "active" : ""}
+            onClick={() => armDrawTool("text")}
+            title="Text"
+            aria-label="Text"
+          >
+            T
+          </button>
+          <span className="tv-draw-float-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="tv-draw-float-danger"
+            onClick={removeSelectedDrawings}
+            disabled={selectedDrawings.length === 0}
+            title="Remove selected drawing"
+            aria-label="Remove selected drawing"
+          >
+            ✕
+          </button>
+        </div>
+        ) : null}
+
+        {selectedDrawing ? (
+          <div className="tv-draw-settings" role="toolbar" aria-label="Drawing settings">
+            <span className="tv-ds-grip" aria-hidden="true">⋮⋮</span>
+            <label className="tv-ds-color" title="Color">
+              <input
+                type="color"
+                value={editColor}
+                aria-label="Drawing color"
+                onChange={(e) => {
+                  setEditColor(e.target.value);
+                  updateSelected({ color: e.target.value, textColor: e.target.value });
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className="tv-ds-btn"
+              title={`Line style: ${editStyle}`}
+              aria-label={`Line style: ${editStyle}`}
+              onClick={() => {
+                const next =
+                  editStyle === "solid" ? "dashed" : editStyle === "dashed" ? "dotted" : "solid";
+                setEditStyle(next);
+                updateSelected({ lineStyle: next });
+              }}
+            >
+              {editStyle === "solid" ? "──" : editStyle === "dashed" ? "┄┄" : "┈┈"}
+            </button>
+            <select
+              className="tv-ds-width"
+              value={editWidth}
+              aria-label="Line width"
+              title="Line width"
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setEditWidth(v);
+                updateSelected({ width: v });
+              }}
+            >
+              {[1, 2, 3, 4, 5, 6].map((w) => (
+                <option key={w} value={w}>{w}px</option>
+              ))}
+            </select>
+            <span className="tv-draw-float-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className={"tv-ds-btn" + (editLocked ? " active" : "")}
+              title={editLocked ? "Unlock drawing" : "Lock drawing"}
+              aria-label={editLocked ? "Unlock drawing" : "Lock drawing"}
+              aria-pressed={editLocked}
+              onClick={() => {
+                const mgr = drawingManagerRef.current;
+                if (!mgr || selectedDrawings.length !== 1) return;
+                const d = mgr.get(selectedDrawings[0]);
+                if (!d) return;
+                d.locked = !d.locked;
+                mgr.update(d);
+                setEditLocked(Boolean(d.locked));
+                setSelectedDrawing({ ...d });
+              }}
+            >
+              {editLocked ? (
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="5" y="11" width="14" height="9" rx="2" />
+                  <path d="M8 11V8a4 4 0 018 0v3" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="5" y="11" width="14" height="9" rx="2" />
+                  <path d="M8 11V8a4 4 0 017.6-1.9" />
+                </svg>
+              )}
+            </button>
+            <button
+              type="button"
+              className="tv-ds-btn tv-ds-danger"
+              title="Delete drawing"
+              aria-label="Delete drawing"
+              onClick={() => {
+                const mgr = drawingManagerRef.current;
+                if (!mgr || !selectedDrawing) return;
+                mgr.remove(selectedDrawing.id);
+                setSelectedDrawings([]);
+                setSelectedDrawing(null);
+                setDrawMoreOpen(false);
+              }}
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 7h16" />
+                <path d="M9 7V5h6v2" />
+                <path d="M7 7l1 12h8l1-12" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={"tv-ds-btn" + (drawMoreOpen ? " active" : "")}
+              title="More settings"
+              aria-label="More settings"
+              aria-expanded={drawMoreOpen}
+              onClick={() => setDrawMoreOpen((v) => !v)}
+            >
+              ⋯
+            </button>
+            {drawMoreOpen ? (
+              <div className="tv-ds-more" role="dialog" aria-label="More drawing settings">
+                <label className="tv-ds-more-row">
+                  <input
+                    type="checkbox"
+                    checked={editFill}
+                    onChange={(e) => {
+                      setEditFill(e.target.checked);
+                      updateSelected({ fillBackground: e.target.checked });
+                    }}
+                  />
+                  Fill background
+                </label>
+                {editFill ? (
+                  <label className="tv-ds-more-row">
+                    Fill color
+                    <input
+                      type="color"
+                      value={editFillColor}
+                      onChange={(e) => {
+                        setEditFillColor(e.target.value);
+                        updateSelected({ backgroundColor: e.target.value });
+                      }}
+                    />
+                  </label>
+                ) : null}
+                <label className="tv-ds-more-row">
+                  Transparency
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={editTransparency}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setEditTransparency(v);
+                      updateSelected({ transparency: v });
+                    }}
+                  />
+                  <span>{editTransparency}</span>
+                </label>
+                <div className="tv-ds-more-actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mgr = drawingManagerRef.current;
+                      if (!mgr || !selectedDrawing) return;
+                      mgr.bringToFront(selectedDrawing.id);
+                    }}
+                  >
+                    Front
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mgr = drawingManagerRef.current;
+                      if (!mgr || !selectedDrawing) return;
+                      mgr.sendToBack(selectedDrawing.id);
+                    }}
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mgr = drawingManagerRef.current;
+                      if (!mgr || !selectedDrawing) return;
+                      mgr.toggleAnchored(selectedDrawing.id);
+                    }}
+                  >
+                    Anchor
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mgr = drawingManagerRef.current;
+                      if (!mgr || !selectedDrawing) return;
+                      const { id, ...rest } = selectedDrawing;
+                      mgr.add(rest as unknown as Parameters<typeof mgr.add>[0]);
+                      setDrawMoreOpen(false);
+                    }}
+                  >
+                    Duplicate
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mgr = drawingManagerRef.current;
+                      if (!mgr || !selectedDrawing) return;
+                      mgr.setHidden(selectedDrawing.id, true);
+                      mgr.select([]);
+                      setSelectedDrawings([]);
+                      setSelectedDrawing(null);
+                      setDrawMoreOpen(false);
+                    }}
+                  >
+                    Hide
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         <div
           ref={canvasRef}
@@ -1097,172 +2139,7 @@ export function TradingChart({
           </div>
         ) : null}
 
-        {selectedDrawing ? (
-          <div className="tv-draw-editor" role="dialog" aria-label="Drawing settings">
-            <div className="tv-draw-editor-head">
-              <strong>{selectedDrawing.kind}</strong>
-              <button
-                type="button"
-                onClick={() => {
-                                     drawingManagerRef.current?.select([]);
-                  setSelectedDrawings([]);
-                  setSelectedDrawing(null);
-                }}
-              >
-                ×
-              </button>
-            </div>
-            <label>
-              Color
-              <input
-                type="color"
-                value={editColor}
-                onChange={(e) => {
-                  setEditColor(e.target.value);
-                  updateSelected({ color: e.target.value, textColor: e.target.value });
-                }}
-              />
-            </label>
-            <label>
-              Width
-              <input
-                type="range"
-                min={1}
-                max={6}
-                value={editWidth}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setEditWidth(v);
-                  updateSelected({ width: v });
-                }}
-              />
-              <span>{editWidth}</span>
-            </label>
-            <label>
-              Style
-              <select
-                value={editStyle}
-                onChange={(e) => {
-                  const v = e.target.value as "solid" | "dashed" | "dotted";
-                  setEditStyle(v);
-                  updateSelected({ lineStyle: v });
-                }}
-              >
-                <option value="solid">Solid</option>
-                <option value="dashed">Dashed</option>
-                <option value="dotted">Dotted</option>
-              </select>
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={editFill}
-                onChange={(e) => {
-                  setEditFill(e.target.checked);
-                  updateSelected({ fillBackground: e.target.checked });
-                }}
-              />
-              Fill background
-            </label>
-            {editFill ? (
-              <label>
-                Fill color
-                <input
-                  type="color"
-                  value={editFillColor}
-                  onChange={(e) => {
-                    setEditFillColor(e.target.value);
-                    updateSelected({ backgroundColor: e.target.value });
-                  }}
-                />
-              </label>
-            ) : null}
-            <label>
-              Transparency
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={editTransparency}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setEditTransparency(v);
-                  updateSelected({ transparency: v });
-                }}
-              />
-              <span>{editTransparency}</span>
-            </label>
-            <div className="tv-draw-editor-actions">
-              <button
-                type="button"
-                onClick={() => {
-                  const mgr = drawingManagerRef.current;
-                  if (!mgr || !selectedDrawing) return;
-                  mgr.bringToFront(selectedDrawing.id);
-                }}
-              >
-                Front
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const mgr = drawingManagerRef.current;
-                  if (!mgr || !selectedDrawing) return;
-                  mgr.sendToBack(selectedDrawing.id);
-                }}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const mgr = drawingManagerRef.current;
-                  if (!mgr || !selectedDrawing) return;
-                  mgr.toggleAnchored(selectedDrawing.id);
-                }}
-              >
-                Anchor
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const mgr = drawingManagerRef.current;
-                  if (!mgr || !selectedDrawing) return;
-                  const { id, ...rest } = selectedDrawing;
-                  mgr.add(rest as unknown as Parameters<typeof mgr.add>[0]);
-                }}
-              >
-                Duplicate
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const mgr = drawingManagerRef.current;
-                  if (!mgr || !selectedDrawing) return;
-                  mgr.setHidden(selectedDrawing.id, true);
-                  mgr.select([]);
-                  setSelectedDrawings([]);
-                  setSelectedDrawing(null);
-                }}
-              >
-                Hide
-              </button>
-              <button
-                type="button"
-                className="danger"
-                onClick={() => {
-                  const mgr = drawingManagerRef.current;
-                  if (!mgr || !selectedDrawing) return;
-                  mgr.remove(selectedDrawing.id);
-                  setSelectedDrawings([]);
-                  setSelectedDrawing(null);
-                }}
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        ) : null}
+
       </div>
 
       <div className="tv-mobile-bar">

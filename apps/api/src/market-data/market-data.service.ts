@@ -50,6 +50,24 @@ export class MarketDataService {
     return this.provider.getQuotes();
   }
 
+  async getQuote(instrument: string): Promise<MarketQuote | null> {
+    if (!this.provider) {
+      throw new ServiceUnavailableException({
+        code: "MARKET_DATA_UNCONFIGURED",
+        message:
+          "No market-data provider is configured. Quotes are unavailable until a provider is integrated.",
+      });
+    }
+
+    if (this.provider.getQuote) {
+      return this.provider.getQuote(instrument);
+    }
+
+    const quotes = await this.provider.getQuotes();
+    const wanted = instrument.toUpperCase();
+    return quotes.find((quote) => quote.instrument.toUpperCase() === wanted) ?? null;
+  }
+
   async getInstruments(): Promise<readonly MarketInstrument[]> {
     if (!this.provider) {
       throw new ServiceUnavailableException({

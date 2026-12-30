@@ -65,6 +65,7 @@ export class HistoryController {
   /** GET /history?range=3y|2y|1y|6m|3m|1m|3w|1w|today|all */
   @Get()
   async getHistory(@Query("range") range?: string): Promise<TradeHistoryResponse> {
+    if (!range) range = "all";
     const [{ status, trades: mt5Trades }, veytrixTrades] = await Promise.all([
       this.mt5.getHistory(),
       Promise.resolve(this.history.list()),

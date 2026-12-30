@@ -42,6 +42,7 @@ export function Mt5AccountPanel({
   const [selected, setSelected] = useState<Mt5Broker | null>(null);
   const [manual, setManual] = useState(false);
   const [serverQuery, setServerQuery] = useState("");
+  const [serverPicked, setServerPicked] = useState(false);
 
   const [server, setServer] = useState("");
   const [login, setLogin] = useState("");
@@ -189,8 +190,22 @@ export function Mt5AccountPanel({
     setSelected(null);
     setManual(false);
     setServerQuery("");
+    setServerPicked(false);
     setServer("");
+    setQuery("");
+    setBrokers([]);
     setError(null);
+  }
+
+  function pickBroker(broker: Mt5Broker) {
+    setSelected(broker);
+    setManual(false);
+    setServerQuery("");
+    setServerPicked(false);
+    setServer("");
+    setSearchNote(null);
+    setQuery("");
+    setBrokers([]);
   }
 
   if (loading && !status) {
@@ -279,6 +294,37 @@ export function Mt5AccountPanel({
             </span>
           </div>
           {status?.message ? <p className="mt5-help">{status.message}</p> : null}
+          <details className="mt5-steps">
+            <summary>How to start the bridge</summary>
+            <ol>
+              <li>
+                Use a Windows PC with MetaTrader 5 installed. Open MT5 once and log in
+                there. A phone cannot run the bridge.
+              </li>
+              <li>
+                Install Python 3 from python.org. Tick “Add Python to PATH” in the
+                installer.
+              </li>
+              <li>
+                Copy the <code>apps/mt5-bridge</code> folder to that PC.
+              </li>
+              <li>
+                Double-click <code>start-bridge.bat</code>. Keep the black window open.
+                It prints the bridge address and port 8765.
+              </li>
+              <li>
+                Make the PC reachable from Veytrix: run{" "}
+                <code>cloudflared tunnel --url http://127.0.0.1:8765</code> in another
+                window and copy the public https link it prints.
+              </li>
+              <li>
+                Set the API variable <code>MT5_BRIDGE_URL</code> to that link and restart
+                the API. Set the same <code>MT5_BRIDGE_TOKEN</code> on the bridge and the
+                API to keep the bridge private.
+              </li>
+              <li>Come back here, tap “Check bridge”, then tap “Link MT5 account”.</li>
+            </ol>
+          </details>
           {notice ? <p className="mt5-notice">{notice}</p> : null}
           {error && !formVisible ? (
             <p className="mt5-error" role="alert">{error}</p>
@@ -343,13 +389,7 @@ export function Mt5AccountPanel({
                         role="option"
                         aria-selected={false}
                         className="mt5-list-item"
-                        onClick={() => {
-                          setSelected(broker);
-                          setManual(false);
-                          setServerQuery("");
-                          setServer("");
-                          setSearchNote(null);
-                        }}
+                        onClick={() => pickBroker(broker)}
                       >
                         <strong>{broker.name}</strong>
                         <span>
@@ -410,7 +450,27 @@ export function Mt5AccountPanel({
                       </button>
                     </div>
 
-                    {selected && selected.servers.length > 0 ? (
+                    {selected && selected.servers.length > 0 && serverPicked && server ? (
+                      <div className="mt5-picked">
+                        <div>
+                          <span>Server</span>
+                          <strong>{server}</strong>
+                        </div>
+                        <button
+                          type="button"
+                          className="mt5-ghost-btn small"
+                          onClick={() => {
+                            setServerPicked(false);
+                            setServer("");
+                            setServerQuery("");
+                          }}
+                        >
+                          Change server
+                        </button>
+                      </div>
+                    ) : null}
+
+                    {selected && selected.servers.length > 0 && !serverPicked ? (
                       <>
                         <div className="mt5-field">
                           <label className="mt5-label" htmlFor="mt5-server-search">
@@ -439,7 +499,11 @@ export function Mt5AccountPanel({
                               role="option"
                               aria-selected={server === item.name}
                               className={`mt5-server${server === item.name ? " on" : ""}`}
-                              onClick={() => setServer(item.name)}
+                              onClick={() => {
+                                setServer(item.name);
+                                setServerPicked(true);
+                                setServerQuery("");
+                              }}
                             >
                               <strong>{item.name}</strong>
                               <span className={`mt5-tag ${item.type}`}>

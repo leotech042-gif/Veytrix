@@ -13,6 +13,7 @@ const sections = new Set([
   "signals",
   "fundamentals",
   "history",
+  "statistics",
   "assistant",
   "settings",
   "faq",
@@ -48,6 +49,10 @@ async function WorkspaceSectionContent({
   const sp = await searchParams;
   const symbolRaw = sp?.symbol;
   const symbol = Array.isArray(symbolRaw) ? symbolRaw[0] ?? "" : symbolRaw ?? "";
+  const timeframeRaw = sp?.timeframe;
+  const timeframe = Array.isArray(timeframeRaw) ? timeframeRaw[0] ?? "" : timeframeRaw ?? "";
+  const setupRaw = sp?.setupId;
+  const setupId = Array.isArray(setupRaw) ? setupRaw[0] ?? "" : setupRaw ?? "";
 
-  return <SectionPage section={section} symbol={symbol} />;
+  return <SectionPage section={section} symbol={symbol} timeframe={timeframe} setupId={setupId} />;
 }

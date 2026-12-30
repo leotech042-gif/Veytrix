@@ -17,7 +17,7 @@ export type ThemePreference = "light" | "dark" | "system";
 
 export interface UserPreferences {
   theme: ThemePreference;
-  defaultTimeframe: "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1" | "W1";
+  defaultTimeframe: "M1" | "M3" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1" | "W1";
   chartBackground: string;
   bullishColor: string;
   bearishColor: string;
@@ -75,7 +75,7 @@ function parsePreferences(stored: string | null): UserPreferences {
         : defaults.theme,
       defaultTimeframe:
         candidate.defaultTimeframe &&
-        ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"].includes(
+        ["M1", "M3", "M5", "M15", "M30", "H1", "H4", "D1", "W1"].includes(
           candidate.defaultTimeframe,
         )
           ? candidate.defaultTimeframe

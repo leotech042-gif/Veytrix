@@ -59,6 +59,7 @@ const QUOTE_BATCH_SIZE = 100;
 /** The catalogue is static metadata; it changes rarely. */
 const INSTRUMENT_CACHE_MS = 10 * 60_000;
 const QUOTE_CACHE_MS = 15_000;
+const SINGLE_QUOTE_CACHE_MS = 1_500;
 const HISTORY_CACHE_MS = 45_000;
 
 const METALS = new Set(["XAU", "XAG", "XPT", "XPD", "XPB", "XZN", "COPPER"]);
@@ -131,6 +132,7 @@ export class BiquoteMarketDataProvider implements MarketDataProvider {
 
   private quotesCache: MarketQuote[] = [];
   private quotesAt = 0;
+  private singleQuoteCache = new Map<string, { at: number; quote: MarketQuote }>();
   private historyCache = new Map<string, { at: number; candles: MarketCandle[] }>();
 
   async getStatus(): Promise<MarketDataStatus> {
@@ -273,33 +275,8 @@ export class BiquoteMarketDataProvider implements MarketDataProvider {
       const tick = bySymbol.get(instrument.symbol);
       if (!tick) continue;
       const precision = instrument.pricePrecision ?? this.defaultPrecision(instrument.category);
-      const mid = Number.isFinite(Number(tick.mid)) && Number(tick.mid) > 0
-        ? Number(tick.mid)
-        : this.midFrom(Number(tick.bid), Number(tick.ask));
-      if (mid === null) continue;
-
-      const bid = Number(tick.bid);
-      const ask = Number(tick.ask);
-      const spread = Number(tick.spread);
-      const changePercent = Number(tick.dayDiffPercent);
-      const state = sessionState(tick.marketState);
-      const change =
-        Number.isFinite(changePercent) && changePercent !== 0
-          ? mid - mid / (1 + changePercent / 100)
-          : undefined;
-
-      quotes.push({
-        instrument: instrument.symbol,
-        asOf: this.isoTime(tick.timestamp),
-        last: round(mid, precision),
-        ...(Number.isFinite(bid) && bid > 0 ? { bid: round(bid, precision) } : {}),
-        ...(Number.isFinite(ask) && ask > 0 ? { ask: round(ask, precision) } : {}),
-        ...(Number.isFinite(spread) && spread > 0 ? { spread: round(spread, precision) } : {}),
-        ...(change !== undefined && Number.isFinite(change) ? { change: round(change, precision) } : {}),
-        ...(Number.isFinite(changePercent) ? { changePercent: round(changePercent, 3) } : {}),
-        delayed: Boolean(tick.stale) || state === "closed",
-        marketState: state,
-      });
+      const quote = this.quoteFromTick(instrument.symbol, tick, precision);
+      if (quote) quotes.push(quote);
     }
 
     if (!quotes.length) {
@@ -312,6 +289,62 @@ export class BiquoteMarketDataProvider implements MarketDataProvider {
     this.quotesCache = quotes;
     this.quotesAt = Date.now();
     return quotes;
+  }
+
+  /** Single-instrument quote for the live chart (one small upstream request). */
+  async getQuote(instrument: string): Promise<MarketQuote | null> {
+    const symbol = instrument.trim().toUpperCase();
+    if (!/^[A-Z0-9._/-]{2,20}$/.test(symbol)) return null;
+    const cached = this.singleQuoteCache.get(symbol);
+    if (cached && Date.now() - cached.at < SINGLE_QUOTE_CACHE_MS) return cached.quote;
+
+    if (!this.precisionBySymbol.size) await this.getInstruments().catch(() => []);
+    const response = await fetch(
+      `${this.baseUrl}/api/latest?symbols=${encodeURIComponent(symbol)}`,
+      { signal: AbortSignal.timeout(8_000) },
+    );
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload: unknown = await response.json();
+    if (typeof payload !== "object" || payload === null) return null;
+    const record = payload as Record<string, BiquoteTick>;
+    const tick = record[symbol] ?? Object.values(record).find((value) => value && typeof value === "object");
+    if (!tick || typeof tick !== "object") return null;
+    const precision =
+      this.precisionBySymbol.get(symbol) ??
+      this.defaultPrecision(this.categoryBySymbol.get(symbol) ?? "other");
+    const quote = this.quoteFromTick(symbol, tick, precision);
+    if (quote) this.singleQuoteCache.set(symbol, { at: Date.now(), quote });
+    return quote;
+  }
+
+  private quoteFromTick(symbol: string, tick: BiquoteTick, precision: number): MarketQuote | null {
+    const mid = Number.isFinite(Number(tick.mid)) && Number(tick.mid) > 0
+      ? Number(tick.mid)
+      : this.midFrom(Number(tick.bid), Number(tick.ask));
+    if (mid === null) return null;
+
+    const bid = Number(tick.bid);
+    const ask = Number(tick.ask);
+    const spread = Number(tick.spread);
+    const changePercent = Number(tick.dayDiffPercent);
+    const state = sessionState(tick.marketState);
+    const change =
+      Number.isFinite(changePercent) && changePercent !== 0
+        ? mid - mid / (1 + changePercent / 100)
+        : undefined;
+
+    return {
+      instrument: symbol,
+      asOf: this.isoTime(tick.timestamp),
+      last: round(mid, precision),
+      ...(Number.isFinite(bid) && bid > 0 ? { bid: round(bid, precision) } : {}),
+      ...(Number.isFinite(ask) && ask > 0 ? { ask: round(ask, precision) } : {}),
+      ...(Number.isFinite(spread) && spread > 0 ? { spread: round(spread, precision) } : {}),
+      ...(change !== undefined && Number.isFinite(change) ? { change: round(change, precision) } : {}),
+      ...(Number.isFinite(changePercent) ? { changePercent: round(changePercent, 3) } : {}),
+      delayed: Boolean(tick.stale) || state === "closed",
+      marketState: state,
+    };
   }
 
   async getHistory(instrument: string, timeframe: ChartTimeframe): Promise<readonly MarketCandle[]> {
@@ -353,11 +386,18 @@ export class BiquoteMarketDataProvider implements MarketDataProvider {
         const time = bar.openTime ? Date.parse(bar.openTime) : Number.NaN;
         if (![open, high, low, close, time].every(Number.isFinite)) continue;
         if (high < Math.max(open, close, low) || low > Math.min(open, close, high)) continue;
-        const volume = Number.isFinite(Number(bar.tickVolume))
+        const hasTick = Number.isFinite(Number(bar.tickVolume)) && Number(bar.tickVolume) > 0;
+      const hasExchange = Number.isFinite(Number(bar.volume)) && Number(bar.volume) > 0;
+      const volume = hasExchange
+        ? Number(bar.volume)
+        : hasTick
           ? Number(bar.tickVolume)
-          : Number.isFinite(Number(bar.volume))
-            ? Number(bar.volume)
-            : undefined;
+          : undefined;
+      const volumeSource = hasExchange
+        ? "exchange"
+        : hasTick
+          ? "tick"
+          : undefined;
 
         candles.push({
           time: new Date(time).toISOString(),
@@ -366,6 +406,7 @@ export class BiquoteMarketDataProvider implements MarketDataProvider {
           low: round(low, precision),
           close: round(close, precision),
           ...(volume !== undefined && volume > 0 ? { volume } : {}),
+          ...(volumeSource ? { volumeSource } : {}),
         });
       }
 

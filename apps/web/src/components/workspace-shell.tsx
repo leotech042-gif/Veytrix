@@ -21,6 +21,7 @@ const navItems = [
   { href: "/markets", label: "Markets" },
   { href: "/fundamentals", label: "News" },
   { href: "/history", label: "History" },
+  { href: "/statistics", label: "Statistics" },
   { href: "/settings", label: "Settings" },
   { href: "/faq", label: "FAQ" },
 ] as const;
@@ -165,10 +166,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     roomPreference?.pathname === pathname ? roomPreference.open : showSideRoom;
   const roomVisible = showSideRoom && roomOpen;
 
-
-  if (pathname === "/login") {
-    return <>{children}</>;
-  }
 
   return (
     <div className="app-shell vx-shell">

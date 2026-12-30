@@ -136,6 +136,45 @@ export async function getMarketQuotes(): Promise<MarketQuote[]> {
   return value as MarketQuote[];
 }
 
+function isValidQuote(item: unknown): item is MarketQuote {
+  if (typeof item !== "object" || item === null) return false;
+  const quote = item as Record<string, unknown>;
+  return (
+    typeof quote.instrument === "string" &&
+    (quote.bid === undefined ||
+      (typeof quote.bid === "number" && Number.isFinite(quote.bid))) &&
+    (quote.ask === undefined ||
+      (typeof quote.ask === "number" && Number.isFinite(quote.ask))) &&
+    (quote.last === undefined ||
+      (typeof quote.last === "number" && Number.isFinite(quote.last))) &&
+    (quote.bid !== undefined || quote.ask !== undefined || quote.last !== undefined) &&
+    (quote.bid === undefined ||
+      quote.ask === undefined ||
+      (quote.ask as number) >= (quote.bid as number)) &&
+    typeof quote.asOf === "string" &&
+    Number.isFinite(Date.parse(quote.asOf)) &&
+    ["spread", "change", "changePercent"].every(
+      (field) =>
+        quote[field] === undefined ||
+        (typeof quote[field] === "number" && Number.isFinite(quote[field])),
+    ) &&
+    (quote.delayed === undefined || typeof quote.delayed === "boolean")
+  );
+}
+
+/** Fast single-instrument quote for the live chart. */
+export async function getMarketQuote(
+  instrument: string,
+): Promise<MarketQuote | null> {
+  const query = new URLSearchParams({ instrument });
+  const value = await getJson<unknown>(`/market-data/quote?${query.toString()}`);
+  if (value === null) return null;
+  if (!isValidQuote(value)) {
+    throw new Error("The market-data API returned an invalid quote.");
+  }
+  return value;
+}
+
 export function getMarketHistory(
   instrument: string,
   timeframe: ChartTimeframe,

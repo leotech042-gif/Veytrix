@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { MarketCategory, MarketInstrument } from "@veytrix/shared";
 import { useMarketFavorites, useMarketFeed, WatchPairMark } from "./market-watch";
 import { Sparkline, useMiniSeries } from "./chart/sparkline";
-import { usePreferences } from "./theme-provider";
+import { useHydrated, usePreferences } from "./theme-provider";
 import { TradingChart } from "./trading-chart";
 import { VeytrixLoader } from "./veytrix-loader";
 
@@ -81,10 +81,10 @@ function formatPrice(value: number, instrument?: MarketInstrument): string {
   }).format(value);
 }
 
-export function ChartTerminal({ initialSymbol = "" }: { initialSymbol?: string }) {
+export function ChartTerminal({ initialSymbol = "", initialTimeframe = "", initialSetupId = "" }: { initialSymbol?: string; initialTimeframe?: string; initialSetupId?: string }) {
   const feed = useMarketFeed();
   const { favorites, toggle } = useMarketFavorites();
-  const { preferences } = usePreferences();
+  const { preferences, updatePreferences } = usePreferences();
   const [tab, setTab] = useState<Tab>("watchlist");
   const [search, setSearch] = useState("");
   const storedOpen = useSyncExternalStore(
@@ -99,6 +99,14 @@ export function ChartTerminal({ initialSymbol = "" }: { initialSymbol?: string }
     (initialSymbol || preferences.defaultInstrument || "XAUUSD").toUpperCase();
   const [selectedSymbol, setSelectedSymbol] = useState(fallbackSymbol);
   const [syncedRouteSymbol, setSyncedRouteSymbol] = useState(initialSymbol);
+  const hydrated = useHydrated();
+  const appliedPrefsRef = useRef(false);
+  useEffect(() => {
+    if (!hydrated || appliedPrefsRef.current || initialSymbol) return;
+    appliedPrefsRef.current = true;
+    const saved = preferences.defaultInstrument;
+    if (saved) setSelectedSymbol(saved.toUpperCase());
+  }, [hydrated, preferences.defaultInstrument, initialSymbol]);
 
   // A tap on a market quote opens /charts?symbol=PAIR. Follow that change
   // even when the chart page is already mounted (default stays XAUUSD).
@@ -111,6 +119,7 @@ export function ChartTerminal({ initialSymbol = "" }: { initialSymbol?: string }
   const selectSymbol = (next: string) => {
     const symbol = next.toUpperCase();
     setSelectedSymbol(symbol);
+    updatePreferences({ defaultInstrument: symbol });
     try {
       window.history.replaceState(
         null,
@@ -355,6 +364,8 @@ export function ChartTerminal({ initialSymbol = "" }: { initialSymbol?: string }
         <TradingChart
           instruments={feed.instruments}
           initialInstrument={activeSymbol}
+          initialTimeframe={initialTimeframe}
+          initialSetupId={initialSetupId}
           symbol={activeSymbol}
           onSymbolChange={selectSymbol}
           watchlistOpen={open}

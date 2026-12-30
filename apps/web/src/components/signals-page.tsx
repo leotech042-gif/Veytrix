@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { SignalProviderStatus, TradingSignal } from "@veytrix/shared";
+import { useRouter } from "next/navigation";
+import type { SignalProviderStatus, TradingSignal, SignalDirection } from "@veytrix/shared";
 import {
   getMarketQuotes,
   getSignalBiasBoard,
@@ -55,12 +56,37 @@ function fmt(n: number | undefined | null): string {
   return String(n);
 }
 
-function extraField(signal: TradingSignal, key: string): string | undefined {
-  const v = (signal as unknown as Record<string, unknown>)[key];
-  return typeof v === "string" && v.trim() ? v.trim() : undefined;
+function biasLabel(value?: SignalDirection): string {
+  if (value === "bullish") return "BULLISH";
+  if (value === "bearish") return "BEARISH";
+  return "NEUTRAL";
+}
+
+function biasClass(value?: SignalDirection): string {
+  if (value === "bullish") return "buy";
+  if (value === "bearish") return "sell";
+  return "neutral";
+}
+
+function ConfidenceBars({ confidence }: { confidence: number }) {
+  const value = Math.max(0, Math.min(100, Math.round(confidence)));
+  const lit = Math.round((value / 100) * 5);
+  return (
+    <div className="vx-conf-bars" aria-label={`Confidence ${value}%`}>
+      {Array.from({ length: 5 }).map((_, i) => (
+        <span
+          key={i}
+          className={"vx-conf-bar" + (i < lit ? " lit" : "")}
+          style={{ height: 6 + i * 3 }}
+        />
+      ))}
+      <span className="vx-conf-pct">{value}%</span>
+    </div>
+  );
 }
 
 export function SignalsPage() {
+  const router = useRouter();
   const { favorites: marketFavorites } = useMarketFavorites();
   const [status, setStatus] = useState<SignalProviderStatus | null>(null);
   const [signals, setSignals] = useState<TradingSignal[]>([]);
@@ -83,8 +109,6 @@ export function SignalsPage() {
         return;
       }
 
-      // Scan only symbols for which the active market provider has returned
-      // a real quote. Never show a connected scanner with fabricated pairs.
       const quotes = await getMarketQuotes();
       const available = new Set(
         quotes.map((quote) => quote.instrument.toUpperCase()),
@@ -128,8 +152,6 @@ export function SignalsPage() {
     }
   }, [marketFavorites]);
 
-  // Defer the initial scan until after the effect commits so its state
-  // updates are not performed synchronously from the effect body.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void load();
@@ -143,32 +165,6 @@ export function SignalsPage() {
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [load]);
-
-  async function scanOne(s: string) {
-    setRefreshing(true);
-    setScanError(null);
-    try {
-      const quotes = await getMarketQuotes();
-      if (!quotes.some((quote) => quote.instrument.toUpperCase() === s.toUpperCase())) {
-        setSignals([]);
-        setScanError(`No current market quote is available for ${s.toUpperCase()} from the connected provider.`);
-        return;
-      }
-      const raw = await getSignals({ instrument: s });
-      if (!Array.isArray(raw) || !raw.every(isTradingSignal)) {
-        throw new Error("The signal engine returned an invalid response.");
-      }
-      setSignals(sortSignals(raw));
-      if (raw.length === 0) {
-        setScanError(`No valid bias or entry setup currently meets the analysis rules for ${s.toUpperCase()}.`);
-      }
-    } catch (e) {
-      setScanError(e instanceof Error ? e.message : "Scan failed");
-    } finally {
-      setRefreshing(false);
-      setLoading(false);
-    }
-  }
 
   const q = query.trim().toLowerCase();
   const filtered = signals.filter((s) => {
@@ -184,6 +180,20 @@ export function SignalsPage() {
   const biases = filtered.filter((s) => s.type === "bias");
   const showSetups = filter === "all" || filter === "setup";
   const showBias = filter === "all" || filter === "bias";
+
+  function viewChart(signal: TradingSignal) {
+    // Keep a copy so the chart can still draw the setup if the next scan misses it.
+    try {
+      window.sessionStorage.setItem("veytrix.view-setup.v1", JSON.stringify(signal));
+    } catch {
+      /* ignore */
+    }
+    const params = new URLSearchParams();
+    params.set("symbol", signal.instrument.toUpperCase());
+    params.set("timeframe", signal.timeframe);
+    params.set("setupId", signal.id);
+    router.push(`/charts?${params.toString()}`);
+  }
 
   return (
     <div className="sig-screen">
@@ -213,23 +223,9 @@ export function SignalsPage() {
             className={`sig-filter${filter === f ? " on" : ""}`}
             onClick={() => setFilter(f)}
           >
-            {f === "all" ? "All" : f === "setup" ? "Setups" : "Bias"}
+            {f === "all" ? "All" : f === "setup" ? "Setups" : "Directional Bias"}
           </button>
         ))}
-      </div>
-
-      <div className="sig-scan-row">
-        <input
-          type="text"
-          placeholder="Scan one pair e.g. EURUSD"
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              const v = (e.target as HTMLInputElement).value.trim().toUpperCase();
-              if (v) void scanOne(v);
-            }
-          }}
-          aria-label="Scan one instrument"
-        />
       </div>
 
       {status && status.state !== "connected" && (
@@ -244,144 +240,180 @@ export function SignalsPage() {
         </div>
       )}
 
-      {showSetups &&
-        setups.map((signal) => {
-          const isBuy = signal.direction === "bullish";
-          const isSell = signal.direction === "bearish";
-          const dir = isBuy ? "BUY" : isSell ? "SELL" : "BIAS";
-          const closed = signal.marketOpen === false;
-          const styleLabel =
-            signal.setupStyle === "scalp"
-              ? "SCALP"
-              : signal.setupStyle === "swing"
-                ? "SWING"
-                : "INTRADAY";
-          const entryStatus = signal.entryStatus ?? "pending";
-          const tp1Hit = signal.tp1Hit === true;
-          const setupStatus = tp1Hit
-            ? "TP1 HIT · BREAK EVEN"
-            : entryStatus === "ready"
-              ? `READY ${dir}`
-              : `PENDING ${dir}`;
-          const tp1 = signal.takeProfit1 ?? signal.takeProfit;
-          const tp2 = signal.takeProfit2;
-          const tp3 = signal.takeProfit3 ?? signal.takeProfit;
-          const tech = extraField(signal, "technicalExplanation") ?? extraField(signal, "explanation");
-          const fund = extraField(signal, "fundamentalExplanation");
+      {showSetups && (
+        <div className="sig-card-grid">
+          {setups.map((signal) => {
+            const isBuy = signal.direction === "bullish";
+            const isSell = signal.direction === "bearish";
+            const dir = isBuy ? "BUY" : isSell ? "SELL" : "BIAS";
+            const closed = signal.marketOpen === false;
+            const styleLabel =
+              signal.setupStyle === "quick" ? "QUICK ENTRY" : "INTRADAY";
+            const entryStatus = signal.entryStatus ?? "pending";
+            const tp1Hit = signal.tp1Hit === true;
+            const tp2Hit = signal.tp2Hit === true;
+            const tp3Hit = signal.tp3Hit === true;
+            const setupStatus = tp3Hit
+              ? "TP3 HIT · FULL TARGET"
+              : tp2Hit
+                ? "TP2 HIT · SL AT TP1"
+                : tp1Hit
+                  ? "TP1 HIT · BREAK EVEN"
+                  : entryStatus === "ready"
+                    ? `READY ${dir}`
+                    : `PENDING ${dir}`;
+            const tp1 = signal.takeProfit1 ?? signal.takeProfit;
+            const tp2 = signal.takeProfit2;
+            const tp3 = signal.takeProfit3 ?? signal.takeProfit;
+            const score = Math.max(0, Math.min(100, Math.round(signal.strength?.score ?? signal.confidence)));
+            const techText = signal.technicalExplanation?.trim();
+            const fundText = signal.fundamentalExplanation?.trim();
+            const summaryText = signal.summary?.trim();
+            const biasNotes = signal.biasNotes ?? [];
+            const factors = signal.strength?.factors ?? [];
+            const confidenceFactors = signal.confidenceFactors ?? [];
+            const hasTechnical = Boolean(techText || biasNotes.length > 0 || factors.length > 0);
+            const hasFundamental = Boolean(fundText);
+            const hasOther = Boolean(
+              (summaryText && summaryText !== techText) ||
+                signal.invalidation ||
+                confidenceFactors.length > 0,
+            );
 
-          return (
-            <article
-              key={signal.id}
-              className={`vx-sig-card ${isBuy ? "buy" : isSell ? "sell" : "neutral"}`}
-            >
-              <div className="vx-sig-head">
-                <span className="vx-sig-kind">
-                  <span className="vx-sig-dot" />
-                  SETUP · {styleLabel} · {signal.timeframe}
-                </span>
-                <span className={`vx-sig-status${closed ? " closed" : ""}`}>
-                  {setupStatus}
-                </span>
-              </div>
+            return (
+              <article
+                key={signal.id}
+                className={`vx-sig-card ${isBuy ? "buy" : isSell ? "sell" : "neutral"}`}
+              >
+                <div className="vx-sig-head">
+                  <span className="vx-sig-kind">
+                    <span className="vx-sig-dot" />
+                    {signal.instrument} · {signal.timeframe}
+                  </span>
+                  <span className={`vx-sig-status${closed ? " closed" : ""}`}>
+                    {setupStatus}
+                  </span>
+                </div>
 
-              <div className="vx-sig-title">
-                <strong>{signal.instrument}</strong>
-                <span className={`vx-sig-dir ${isBuy ? "buy" : isSell ? "sell" : "bias"}`}>
-                  {isSell ? "↓ " : isBuy ? "↑ " : ""}
-                  {dir}
-                </span>
-              </div>
+                <div className="vx-sig-title">
+                  <strong>{signal.instrument}</strong>
+                  <span className="vx-sig-tf">{styleLabel}</span>
+                  <span className={`vx-sig-dir ${isBuy ? "buy" : isSell ? "sell" : "bias"}`}>
+                    {dir}
+                  </span>
+                </div>
 
-              {signal.summary && <p className="vx-sig-summary">{signal.summary}</p>}
-              {tech && tech !== signal.summary && (
-                <p className="vx-sig-explain">{tech}</p>
-              )}
-              {fund && <p className="vx-sig-explain fund">Fund: {fund}</p>}
-              {tp1Hit && (
-                <p className="vx-sig-explain">
-                  TP 1 hit{signal.tp1HitAt ? ` at ${new Date(signal.tp1HitAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}. Stop loss is at break even ({fmt(signal.entry)}). Risk is now zero.
-                </p>
-              )}
-              {entryStatus === "pending" && !tp1Hit && (
-                <p className="vx-sig-explain">
-                  Pending entry · wait for price to reach {fmt(signal.entry)}.
-                </p>
-              )}
-              {entryStatus === "ready" && !tp1Hit && (
-                <p className="vx-sig-explain">
-                  Entry ready now at {fmt(signal.entry)} · stop is beyond structure.
-                </p>
-              )}
+                <div className="vx-sig-grid">
+                  <div><span>Entry</span><strong>{fmt(signal.entry)}</strong></div>
+                  <div><span>Target</span><strong>{fmt(tp3)}</strong></div>
+                  <div><span>Stop Loss</span><strong>{fmt(signal.stopLoss)}</strong></div>
+                  <div><span>TP1</span><strong>{fmt(tp1)}</strong></div>
+                  <div><span>TP2</span><strong>{fmt(tp2)}</strong></div>
+                  <div><span>TP3</span><strong>{fmt(tp3)}</strong></div>
+                  <div><span>R:R</span><strong>{signal.riskReward != null ? `1:${signal.riskReward}` : "—"}</strong></div>
+                  <div><span>Risk</span><strong>{signal.riskPips != null ? `${signal.riskPips} pips` : "—"}</strong></div>
+                  <div><span>Reward</span><strong>{signal.rewardPips != null ? `${signal.rewardPips} pips` : "—"}</strong></div>
+                </div>
 
-              <div className="vx-sig-grid">
-                <div>
-                  <span>Confidence</span>
-                  <strong>{signal.confidence}%</strong>
+                <div className="vx-sig-conf-row">
+                  <span className="vx-sig-conf-label">Confidence</span>
+                  <ConfidenceBars confidence={signal.confidence} />
                 </div>
-                <div>
-                  <span>Entry</span>
-                  <strong>{fmt(signal.entry)}</strong>
+
+                <div className="vx-strength-line-wrap">
+                  <div className="vx-strength-meta">
+                    <span className="vx-strength-class">SIGNAL STRENGTH</span>
+                    <span className="vx-strength-grade">{signal.strength?.grade ?? ""}</span>
+                  </div>
+                  <div className="vx-strength-line">
+                    <div className="vx-strength-track">
+                      <div className={`vx-strength-fill ${isBuy ? "buy" : "sell"}`} style={{ width: `${score}%` }} />
+                    </div>
+                    <span className="vx-strength-pct">{score}%</span>
+                  </div>
                 </div>
-                <div>
-                  <span>SL</span>
-                  <strong>{fmt(signal.stopLoss)}</strong>
-                </div>
-                <div>
-                  <span>TP1</span>
-                  <strong>{fmt(tp1)}</strong>
-                </div>
-                <div>
-                  <span>TP2</span>
-                  <strong>{fmt(tp2)}</strong>
-                </div>
-                <div>
-                  <span>TP3</span>
-                  <strong>{fmt(tp3)}</strong>
-                </div>
-                <div>
-                  <span>R:R</span>
-                  <strong>
-                    {signal.riskReward != null ? `1:${signal.riskReward}` : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <span>Risk</span>
-                  <strong>
-                    {signal.riskPips != null ? `${signal.riskPips} pips` : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <span>Reward</span>
-                  <strong>
-                    {signal.rewardPips != null ? `${signal.rewardPips} pips` : "—"}
-                  </strong>
-                </div>
-              </div>
-            </article>
-          );
-        })}
+
+                <button
+                  type="button"
+                  className="vx-view-chart"
+                  onClick={() => viewChart(signal)}
+                >
+                  VIEW ON CHART
+                </button>
+
+                <details className="vx-sig-explain">
+                  <summary>Learn more</summary>
+                  <div className="vx-sig-explain-body">
+                    {hasTechnical ? (
+                      <section>
+                        <h4>Technical</h4>
+                        {techText ? <p>{techText}</p> : null}
+                        {biasNotes.length > 0 ? (
+                          <ul className="vx-sig-explain-list">
+                            {biasNotes.map((note, i) => (
+                              <li key={`${note.timeframe}-${i}`}>
+                                <strong>{note.timeframe}</strong> {note.bias} — {note.note}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {factors.length > 0 ? (
+                          <ul className="vx-sig-explain-list">
+                            {factors.map((factor, i) => (
+                              <li key={`factor-${i}`}>{factor}</li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </section>
+                    ) : null}
+                    {hasFundamental ? (
+                      <section>
+                        <h4>Fundamentals</h4>
+                        <p>{fundText}</p>
+                      </section>
+                    ) : null}
+                    {hasOther ? (
+                      <section>
+                        <h4>Other explanations</h4>
+                        {summaryText && summaryText !== techText ? <p>{summaryText}</p> : null}
+                        {signal.invalidation ? (
+                          <p>
+                            <strong>Invalidation:</strong> {signal.invalidation}
+                          </p>
+                        ) : null}
+                        {confidenceFactors.length > 0 ? (
+                          <ul className="vx-sig-explain-list">
+                            {confidenceFactors.map((factor, i) => (
+                              <li key={`cf-${i}`}>
+                                <strong>{factor.category}</strong> {factor.points > 0 ? `+${factor.points}` : factor.points} — {factor.note}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </section>
+                    ) : null}
+                    {!hasTechnical && !hasFundamental && !hasOther ? (
+                      <p>No extra explanation is available for this setup.</p>
+                    ) : null}
+                  </div>
+                </details>
+              </article>
+            );
+          })}
+        </div>
+      )}
 
       {showBias && <BiasBoard query={q} />}
     </div>
   );
 }
 
-const BOARD_TABS = [
-  { value: "all", label: "All" },
-  { value: "forex", label: "Forex" },
-  { value: "metals", label: "Metals" },
-  { value: "crypto", label: "Crypto" },
-  { value: "indices", label: "Indices" },
-  { value: "energy", label: "Energy" },
-] as const;
-
-/** Directional bias for every Biquote instrument. */
+/** Directional bias for the instruments on the user's watchlist. */
 function BiasBoard({ query }: { query: string }) {
   const { favorites } = useMarketFavorites();
   const [rows, setRows] = useState<TradingSignal[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<string>("all");
   const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
@@ -416,11 +448,8 @@ function BiasBoard({ query }: { query: string }) {
   const watchlistRows = favorites
     .map((symbol) => rows.find((row) => row.instrument.toUpperCase() === symbol.toUpperCase()))
     .filter((row): row is TradingSignal => Boolean(row));
-  const categoryRows = tab === "all"
-    ? watchlistRows
-    : watchlistRows.filter((row) => (row.tags ?? []).includes(tab));
   const needle = query.trim().toLowerCase();
-  const filtered = categoryRows.filter((row) =>
+  const filtered = watchlistRows.filter((row) =>
     !needle ||
     row.instrument.toLowerCase().includes(needle) ||
     row.summary.toLowerCase().includes(needle) ||
@@ -440,18 +469,6 @@ function BiasBoard({ query }: { query: string }) {
       <p className="sig-bias-note">
         DIRECTIONAL BIAS · WATCHLIST · {filtered.length} instruments · {up} bullish · {down} bearish
       </p>
-      <div className="sig-filters">
-        {BOARD_TABS.map((item) => (
-          <button
-            key={item.value}
-            type="button"
-            className={`sig-filter${tab === item.value ? " on" : ""}`}
-            onClick={() => setTab(item.value)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
       {favorites.length === 0 ? (
         <div className="home-empty">Add instruments to your Market Watch favourites to see their directional bias here.</div>
       ) : filtered.length === 0 ? (
@@ -463,6 +480,8 @@ function BiasBoard({ query }: { query: string }) {
             const fund = row.fundamentalExplanation?.trim();
             const isBuy = row.direction === "bullish";
             const isSell = row.direction === "bearish";
+            const dirBias = row.directionalBias ?? row.direction;
+            const fundBias = row.fundamentalBias ?? "neutral";
             return (
               <article key={row.id} className={`vx-sig-card ${isBuy ? "buy" : isSell ? "sell" : "neutral"}`}>
                 <div className="vx-sig-head">
@@ -471,15 +490,23 @@ function BiasBoard({ query }: { query: string }) {
                 </div>
                 <div className="vx-sig-title">
                   <strong>{row.instrument}</strong>
-                  <span className={`vx-sig-dir ${isBuy ? "buy" : isSell ? "sell" : "bias"}`}>{row.confidence}% confidence</span>
+                  <span className={`vx-sig-dir ${isBuy ? "buy" : isSell ? "sell" : "bias"}`}>{row.direction.toUpperCase()}</span>
                 </div>
-                <details className="sig-bias-details">
-                  <summary>Why this bias?</summary>
-                  <p className="vx-sig-summary">{row.summary}</p>
-                  {tech && tech !== row.summary && <p className="vx-sig-explain">{tech}</p>}
-                  {fund && <p className="vx-sig-explain fund">Fundamental context: {fund}</p>}
-                  {!tech && !fund && <p className="vx-sig-explain">The current analysis did not return additional explanation for this instrument.</p>}
-                </details>
+                <ConfidenceBars confidence={row.confidence} />
+                <div className="vx-sig-bias-block">
+                  <div className="vx-sig-bias">
+                    <span className="vx-sig-bias-label">Directional Bias</span>
+                    <span className={`vx-sig-bias-value ${biasClass(dirBias)}`}>{biasLabel(dirBias)}</span>
+                  </div>
+                  {tech && tech !== row.summary && <p className="vx-sig-bias-note">{tech}</p>}
+                </div>
+                <div className="vx-sig-bias-block">
+                  <div className="vx-sig-bias">
+                    <span className="vx-sig-bias-label">Fundamental Bias</span>
+                    <span className={`vx-sig-bias-value ${biasClass(fundBias)}`}>{biasLabel(fundBias)}</span>
+                  </div>
+                  {fund && <p className="vx-sig-bias-note fund">Fundamental context: {fund}</p>}
+                </div>
               </article>
             );
           })}

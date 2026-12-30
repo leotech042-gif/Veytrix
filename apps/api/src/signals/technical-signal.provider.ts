@@ -14,9 +14,11 @@ import type {
   MarketQuote,
   Mt5WatchRequest,
   NewsBiasSnapshot,
+  SignalBiasNote,
   SignalDirection,
   SignalProviderStatus,
   SignalSetupStyle,
+  SignalStrength,
   TradingSignal,
 } from "@veytrix/shared";
 import type { SignalProvider, SignalQuery } from "./signal-provider";
@@ -27,6 +29,14 @@ import {
 import { MacroBiasService } from "../fundamentals/macro-bias.service";
 import { TradeHistoryService } from "../history/trade-history.service";
 import { Mt5BridgeService } from "../mt5/mt5-bridge.service";
+import { SwingDetectionService } from "./services/swing-detection.service";
+import { MultiTimeframeBiasService } from "./services/multi-timeframe-bias.service";
+import { FibonacciAnalysisService } from "./services/fibonacci-analysis.service";
+import { VolumeProfileService } from "./services/volume-profile.service";
+import { ApaModelDetectionService } from "./services/apa-model-detection.service";
+import { EntryConfirmationService } from "./services/entry-confirmation.service";
+import { SignalScoringService } from "./services/signal-scoring.service";
+import { SignalGenerationService } from "./services/signal-generation.service";
 
 /** Preferred scan order: majors and gold first, then the rest. */
 const MAJOR_ORDER = [
@@ -80,36 +90,72 @@ interface SetupResult {
   tags: string[];
 }
 
-/** Tracked setup so TP1 hits and break-even survive signal rescans. */
+/** Tracked setup so target hits, break-even and stop trailing survive signal rescans. */
 interface TrackedSetup {
   symbol: string;
   direction: "bullish" | "bearish";
   timeframe: ChartTimeframe;
   style: SignalSetupStyle;
   entry: number;
+  initialStopLoss: number;
+  /** Current stop loss after break-even / trailing shifts. */
   stopLoss: number;
   takeProfit1: number;
+  takeProfit2?: number;
+  takeProfit3?: number;
   createdAt: number;
   tp1Hit: boolean;
   tp1HitAt?: string;
+  tp2Hit: boolean;
+  tp2HitAt?: string;
+  tp3Hit: boolean;
+  tp3HitAt?: string;
   breakEvenSet: boolean;
   brokerBreakEvenRequested: boolean;
 }
 
 const STYLE_LABEL: Record<SignalSetupStyle, string> = {
-  scalp: "Scalp",
+  quick: "Quick entry",
   intraday: "Intraday",
-  swing: "Swing",
 };
 
-/** Style target rules: scalp ≈1:2, intraday ≥1:5, swing ≥1:8. */
+/**
+ * Style target rules. Quick day trades take 1:2 to 1:3 on 1 to 15 minute
+ * charts, intraday takes 1:5 or better, swing takes 1:8 or better.
+ */
 const STYLE_RULES: Record<
   SignalSetupStyle,
   { tp1R: number; tp2R: number; minRr: number; maxRr: number; minConfidence: number }
 > = {
-  scalp: { tp1R: 0.8, tp2R: 1.4, minRr: 1.4, maxRr: 2.6, minConfidence: 60 },
+  quick: { tp1R: 1, tp2R: 2, minRr: 2, maxRr: 3, minConfidence: 55 },
   intraday: { tp1R: 1.5, tp2R: 3, minRr: 5, maxRr: 15, minConfidence: 58 },
-  swing: { tp1R: 2, tp2R: 4, minRr: 8, maxRr: 25, minConfidence: 56 },
+};
+
+/** Stop, reach and risk limits per style. */
+const STYLE_GEOMETRY: Record<
+  SignalSetupStyle,
+  {
+    buffer: number;
+    minRiskAtr: number;
+    minRiskPct: number;
+    maxRiskPct: number;
+    maxDistAtr: number;
+  }
+> = {
+  quick: { buffer: 0.25, minRiskAtr: 0.4, minRiskPct: 0.0003, maxRiskPct: 0.008, maxDistAtr: 1.0 },
+  intraday: { buffer: 0.6, minRiskAtr: 1.25, minRiskPct: 0.0012, maxRiskPct: 0.02, maxDistAtr: 1.6 },
+};
+
+/** Weight of each tool when the engine ranks an entry level. */
+const KIND_WEIGHT: Record<string, number> = {
+  QM: 3.4,
+  Breaker: 3.2,
+  OB: 3,
+  FVG: 2.8,
+  VP: 2.6,
+  Liquidity: 2.4,
+  "S/R": 2.2,
+  Fib: 2,
 };
 
 @Injectable()
@@ -128,7 +174,48 @@ export class TechnicalSignalProvider implements SignalProvider {
     private readonly tradeHistory?: TradeHistoryService,
     @Optional()
     private readonly mt5?: Mt5BridgeService,
+    @Optional()
+    private readonly swingDetection?: SwingDetectionService,
+    @Optional()
+    private readonly multiTfBias?: MultiTimeframeBiasService,
+    @Optional()
+    private readonly fibService?: FibonacciAnalysisService,
+    @Optional()
+    private readonly volumeProfileService?: VolumeProfileService,
+    @Optional()
+    private readonly apaService?: ApaModelDetectionService,
+    @Optional()
+    private readonly entryConfirmation?: EntryConfirmationService,
+    @Optional()
+    private readonly scoring?: SignalScoringService,
+    @Optional()
+    private readonly generation?: SignalGenerationService,
   ) {}
+
+  private get swingDetectionSvc(): SwingDetectionService {
+    return this.swingDetection ?? new SwingDetectionService();
+  }
+  private get multiTfBiasSvc(): MultiTimeframeBiasService {
+    return this.multiTfBias ?? new MultiTimeframeBiasService();
+  }
+  private get fibSvc(): FibonacciAnalysisService {
+    return this.fibService ?? new FibonacciAnalysisService();
+  }
+  private get volumeProfileSvc(): VolumeProfileService {
+    return this.volumeProfileService ?? new VolumeProfileService();
+  }
+  private get apaSvc(): ApaModelDetectionService {
+    return this.apaService ?? new ApaModelDetectionService();
+  }
+  private get entryConfirmationSvc(): EntryConfirmationService {
+    return this.entryConfirmation ?? new EntryConfirmationService();
+  }
+  private get scoringSvc(): SignalScoringService {
+    return this.scoring ?? new SignalScoringService();
+  }
+  private get generationSvc(): SignalGenerationService {
+    return this.generation ?? new SignalGenerationService();
+  }
 
   private prioritise(symbols: string[]): string[] {
     const rank = new Map(MAJOR_ORDER.map((symbol, index) => [symbol, index]));
@@ -197,6 +284,8 @@ export class TechnicalSignalProvider implements SignalProvider {
           newsBias && newsBias !== "pending"
             ? `${symbol} news and macro lean ${newsBias}${macro ? ` in a ${macro.riskMode} market` : ""}.`
             : undefined,
+        directionalBias: direction,
+        fundamentalBias: newsBias && newsBias !== "pending" ? newsBias : "neutral",
         createdAt: now,
         marketOpen: !closed,
         marketState: quote.marketState,
@@ -317,7 +406,7 @@ export class TechnicalSignalProvider implements SignalProvider {
         const cacheKey = `${symbol}:${deep ? "deep" : "watchlist"}`;
         const cached = this.signalCache.get(cacheKey);
         if (cached && Date.now() - cached.at < this.signalCacheMs) {
-          signals.push(this.applyTracking(cached.signal, quote));
+          signals.push(await this.applyTracking(cached.signal, quote));
           continue;
         }
 
@@ -344,7 +433,7 @@ export class TechnicalSignalProvider implements SignalProvider {
 
         if (analysis) {
           this.signalCache.set(cacheKey, { at: Date.now(), signal: analysis });
-          signals.push(this.applyTracking(analysis, quote));
+          signals.push(await this.applyTracking(analysis, quote));
         }
 
         if (!instrumentFilter) {
@@ -357,7 +446,10 @@ export class TechnicalSignalProvider implements SignalProvider {
       return signals.sort((a, b) => {
         if (a.type === "setup" && b.type !== "setup") return -1;
         if (b.type === "setup" && a.type !== "setup") return 1;
-        return b.confidence - a.confidence;
+        return (
+          (b.strength?.score ?? 0) - (a.strength?.score ?? 0) ||
+          b.confidence - a.confidence
+        );
       });
     } catch (err) {
       this.logger.error("Signal scan failed", err);
@@ -393,7 +485,9 @@ export class TechnicalSignalProvider implements SignalProvider {
     const h1 = await this.safeHistory(quote.instrument, "H1");
     const m15 = await this.safeHistory(quote.instrument, "M15");
     const m30 = await this.safeHistory(quote.instrument, "M30");
-    const m5 = deep ? await this.safeHistory(quote.instrument, "M5") : [];
+    const m5 = await this.safeHistory(quote.instrument, "M5");
+    const m3 = await this.safeHistory(quote.instrument, "M3");
+    const m1 = await this.safeHistory(quote.instrument, "M1");
 
     let changePercent: number | null = null;
     let refLabel = "vs prior close";
@@ -443,13 +537,13 @@ export class TechnicalSignalProvider implements SignalProvider {
         direction = "bullish";
         confidence = Math.min(88, 50 + Math.abs(changePercent) * 12);
         reasons.push(
-          `D1 session bias bullish (+${changePercent.toFixed(2)}% ${refLabel})`,
+          `D1 session moved up (+${changePercent.toFixed(2)}% ${refLabel})`,
         );
       } else if (changePercent <= -0.12) {
         direction = "bearish";
         confidence = Math.min(88, 50 + Math.abs(changePercent) * 12);
         reasons.push(
-          `D1 session bias bearish (${changePercent.toFixed(2)}% ${refLabel})`,
+          `D1 session moved down (${changePercent.toFixed(2)}% ${refLabel})`,
         );
       } else {
         reasons.push(
@@ -462,6 +556,9 @@ export class TechnicalSignalProvider implements SignalProvider {
     const h4Struct = this.structureBias(h4);
     const h1Struct = this.structureBias(h1);
     const bosH1 = this.detectBosChoch(h1);
+    const d1Read = this.structureRead(d1);
+    const h4Read = this.structureRead(h4);
+    const h1Read = this.structureRead(h1);
 
     if (h4Struct && h4Struct !== "neutral") {
       if (direction === "neutral") {
@@ -537,24 +634,61 @@ export class TechnicalSignalProvider implements SignalProvider {
     }
 
     const price = mid ?? quote.last ?? 0;
-    if (price <= 0 || direction === "neutral") {
-      const arrow =
-        direction === "bullish" ? "↑" : direction === "bearish" ? "↓" : "→";
-      return {
-        id: `${quote.instrument}-bias-${Date.now()}`,
-        instrument: quote.instrument,
-        type: "bias",
-        direction,
-        confidence: Math.round(confidence),
-        timeframe: "D1",
-        title: `${arrow} ${this.capitalize(direction)} · ${quote.instrument}`,
-        summary: `${reasons.join(". ") || "No clear directional edge"}. ${sessionNote}`,
-        technicalExplanation: `${reasons.join(". ") || "No clear directional edge"}. ${sessionNote}`,
-        fundamentalExplanation,
-        createdAt: now,
-        marketOpen,
-        marketState: quote.marketState,
-      };
+    if (price <= 0) return null;
+
+    // Multi-timeframe bias: Daily sets direction, H4 confirms or conflicts.
+    // A conflict makes the market transitional; no forced bullish/bearish.
+    const mtfBias = this.multiTfBiasSvc.analyse(d1, h4, h1);
+    const htfBias: StructureBias | null =
+      mtfBias.classification === "bullish"
+        ? "bullish"
+        : mtfBias.classification === "bearish"
+          ? "bearish"
+          : null;
+    if (htfBias) direction = htfBias;
+    const htfAligned = mtfBias.aligned;
+    if (htfAligned) confidence = Math.max(confidence, 62);
+
+    const biasNotes: SignalBiasNote[] = [];
+    if (d1Read) biasNotes.push({ timeframe: "D1", ...d1Read });
+    if (h4Read) biasNotes.push({ timeframe: "H4", ...h4Read });
+    if (h1Read) biasNotes.push({ timeframe: "H1", ...h1Read });
+
+    // Every scanned pair gets a bias line, so a pair with no setup still
+    // says which way it leans and why.
+    const biasCard = (reason: string): TradingSignal => ({
+      id: `${quote.instrument}-bias`,
+      instrument: quote.instrument,
+      type: "bias",
+      direction: htfBias ?? direction,
+      confidence: Math.round(Math.min(95, Math.max(35, confidence))),
+      timeframe: "D1",
+      title: `Bias – ${quote.instrument}`,
+      summary: reason,
+      technicalExplanation: reason,
+      biasNotes,
+      tags: [],
+      multiTimeframeBias: mtfBias,
+      directionalBias: (htfBias ?? direction) as SignalDirection,
+      fundamentalBias: (newsLean?.bias === "bullish" || newsLean?.bias === "bearish" ? newsLean.bias : "neutral") as SignalDirection,
+      createdAt: now,
+      marketOpen,
+      marketState: quote.marketState,
+    });
+
+    if (
+      direction === "neutral" ||
+      mtfBias.classification === "transitional" ||
+      mtfBias.classification === "ranging"
+    ) {
+      const reason =
+        mtfBias.classification === "transitional"
+          ? "Daily and 4-hour structure disagree. No trade until they agree."
+          : mtfBias.classification === "ranging"
+            ? "Daily and 4-hour structure give no direction. Do not trade."
+            : "Daily and 4-hour structure give no direction. Do not trade.";
+      const card = biasCard(reason);
+      return { ...card, direction: "neutral", multiTimeframeBias: mtfBias, directionalBias: "neutral", fundamentalBias: (newsLean?.bias === "bullish" || newsLean?.bias === "bearish" ? newsLean.bias : "neutral") as SignalDirection };
     }
 
     // Entry search across timeframes. Each style uses the frames where its
@@ -564,29 +698,24 @@ export class TechnicalSignalProvider implements SignalProvider {
       candles: MarketCandle[];
       styles: SignalSetupStyle[];
     }[] = [
-      { tf: "M5", candles: m5, styles: ["scalp"] },
-      { tf: "M15", candles: m15, styles: ["scalp", "intraday"] },
-      { tf: "M30", candles: m30, styles: ["scalp", "intraday"] },
-      { tf: "H1", candles: h1, styles: ["intraday", "swing"] },
-      { tf: "H4", candles: h4, styles: ["intraday", "swing"] },
-      { tf: "D1", candles: d1, styles: ["swing"] },
+      { tf: "M1", candles: m1, styles: ["quick"] },
+      { tf: "M3", candles: m3, styles: ["quick"] },
+      { tf: "M5", candles: m5, styles: ["quick"] },
+      { tf: "M15", candles: m15, styles: ["quick", "intraday"] },
+      { tf: "M30", candles: m30, styles: ["intraday"] },
+      { tf: "H1", candles: h1, styles: ["intraday"] },
+      { tf: "H4", candles: h4, styles: ["intraday"] },
     ];
     const entryFrames = frameList.filter((frame) => frame.candles.length >= 25);
 
     const newsPlay = Boolean(newsWindow && newsWindow.bias === direction);
-    const htfAligned = h4Struct === direction || h1Struct === direction;
 
     let bestSetup: SetupResult | null = null;
     let bestScore = -Infinity;
+    let bestFrameCandles: MarketCandle[] = [];
 
     for (const frame of entryFrames) {
       for (const style of frame.styles) {
-        if (
-          style === "swing" &&
-          !(h4Struct === direction || d1Struct === direction || newsPlay)
-        ) {
-          continue;
-        }
         const setup = this.buildStyleSetup(
           frame.candles,
           direction,
@@ -600,12 +729,13 @@ export class TechnicalSignalProvider implements SignalProvider {
           setup.tags.length * 10 +
           Math.min(setup.riskReward, 12) * 2.5 +
           (setup.entryStatus === "ready" ? 6 : 0) +
-          (style === "intraday" ? 5 : style === "swing" ? 4 : 0) +
+          (style === "intraday" ? 5 : 3) +
           (frame.tf === "H1" || frame.tf === "H4" ? 3 : 0) +
           (frame.tf === "M15" || frame.tf === "M30" ? 1 : 0);
         if (score > bestScore) {
           bestScore = score;
           bestSetup = setup;
+          bestFrameCandles = [...frame.candles];
         }
       }
     }
@@ -617,11 +747,33 @@ export class TechnicalSignalProvider implements SignalProvider {
       ? STYLE_RULES[bestSetup.style].minConfidence - (newsPlay ? 4 : 0)
       : 58;
 
+    if (process.env.SIGNAL_DEBUG) {
+      console.log(
+        quote.instrument,
+        "dir",
+        direction,
+        "d1",
+        d1Struct,
+        "h4",
+        h4Struct,
+        "h1",
+        h1Struct,
+        "aligned",
+        htfAligned,
+        "conf",
+        Math.round(confidence),
+        "min",
+        minConfidence,
+        "setup",
+        bestSetup ? `${bestSetup.style}/${bestSetup.timeframe}/${bestSetup.entryStatus}/tags=${bestSetup.tags.join("+")}` : "none",
+      );
+    }
+
     if (
       bestSetup &&
       bestSetup.tags.length >= 2 &&
       confidence >= minConfidence &&
-      (htfAligned || newsPlay)
+      htfAligned
     ) {
       confidence = Math.min(
         96,
@@ -643,9 +795,72 @@ export class TechnicalSignalProvider implements SignalProvider {
         `SL ${bestSetup.stopLoss} (${bestSetup.riskPips} pips risk) · TP1 ${bestSetup.takeProfit1} · TP2 ${bestSetup.takeProfit2} · TP3 ${bestSetup.takeProfit3}`,
       );
       reasons.push(`R:R 1:${bestSetup.riskReward} to TP3`);
+      const apaModels = this.apaSvc.detect(bestFrameCandles, direction);
+      for (const m of apaModels) {
+        const tag = m === "classic_a" ? "ClassicA" : m === "classic_v" ? "ClassicV" : m === "rbs" ? "RBS" : m === "sbr" ? "SBR" : m === "qmr" ? "QMR" : m === "double_bottom" ? "DoubleBottom" : "DoubleTop";
+        if (!bestSetup.tags.includes(tag)) bestSetup.tags.push(tag);
+      }
+      const fibAnchor = this.fibSvc.analyse(bestFrameCandles, direction);
+      const fibAnchors = fibAnchor ? [fibAnchor] : [];
+      const fibOverlap = fibAnchor
+        ? this.fibSvc.overlaps(
+            fibAnchor.levels,
+            [
+              ...(bestSetup.entry ? [bestSetup.entry] : []),
+            ],
+            this.atr(bestFrameCandles, 14) * 0.4,
+          ).length
+        : 0;
+      const frameForVolume = m30.length >= 30 ? m30 : bestFrameCandles;
+      const hasExchange = frameForVolume.some((c) => c.volumeSource === "exchange");
+      const hasTick = frameForVolume.some(
+        (c) => c.volumeSource === "tick" || (typeof c.volume === "number" && c.volume > 0),
+      );
+      const volumeSource: "exchange" | "tick" | "none" = hasExchange
+        ? "exchange"
+        : hasTick
+          ? "tick"
+          : "none";
+      const volumeProfile = this.volumeProfileSvc.analyse(frameForVolume, volumeSource);
+      if (volumeProfile && !bestSetup.tags.includes("VP")) {
+        // tag VP if entry near POC/VAH/VAL
+        const tol = this.atr(bestFrameCandles, 14) * 0.4;
+        if (
+          Math.abs(bestSetup.entry - volumeProfile.poc) <= tol ||
+          Math.abs(bestSetup.entry - volumeProfile.vah) <= tol ||
+          Math.abs(bestSetup.entry - volumeProfile.val) <= tol
+        ) {
+          bestSetup.tags.push("VP");
+        }
+      }
+      const confirmation = this.entryConfirmationSvc.confirm(
+        m15,
+        direction,
+        bestSetup.entry,
+      );
+      if (confirmation.confirmed) confidence = Math.min(96, confidence + 3);
+      if (confirmation.contradictory) confidence = Math.max(30, confidence - 4);
+
+      const scored = this.scoringSvc.score({
+        direction,
+        d1: d1Struct,
+        h4: h4Struct,
+        h1: h1Struct,
+        setup: bestSetup,
+        newsPlay,
+        mtfAligned: htfAligned,
+        apaModels,
+        volumeProfile,
+        fibOverlap,
+      });
+      const strength = scored.strength;
+      const confidenceFactors = scored.confidenceFactors;
+      reasons.push(
+        `Signal strength ${strength.score}/100 (${strength.grade}): ${strength.factors.join(", ")}`,
+      );
 
       return {
-        id: `${quote.instrument}-setup-${Date.now()}`,
+        id: `${quote.instrument}-setup`,
         instrument: quote.instrument,
         type: "setup",
         direction,
@@ -654,6 +869,20 @@ export class TechnicalSignalProvider implements SignalProvider {
         title: `${direction === "bullish" ? "Buy" : "Sell"} Setup – ${quote.instrument}`,
         summary: `${reasons.join(". ")}. ${sessionNote}`,
         technicalExplanation: `${reasons.join(". ")}. ${sessionNote}`,
+        biasNotes: [
+          ...biasNotes,
+          {
+            timeframe: "Entry",
+            bias: direction,
+            note: `on ${bestSetup.timeframe}, from ${bestSetup.tags
+              .filter((tag) => tag !== "InZone")
+              .join(" + ")}; ${
+              bestSetup.entryStatus === "ready"
+                ? "price is at the zone now"
+                : "wait for the retest"
+            }`,
+          },
+        ],
         fundamentalExplanation,
         entry: bestSetup.entry,
         stopLoss: bestSetup.stopLoss,
@@ -662,8 +891,21 @@ export class TechnicalSignalProvider implements SignalProvider {
         takeProfit2: bestSetup.takeProfit2,
         takeProfit3: bestSetup.takeProfit3,
         riskReward: bestSetup.riskReward,
+        strength,
         setupStyle: bestSetup.style,
         entryStatus: bestSetup.entryStatus,
+        setupStatus: this.generationSvc.initialStatus(),
+        setupModel: bestSetup.tags.filter((t) =>
+          ["OB", "FVG", "Breaker", "QM", "ClassicA", "ClassicV", "RBS", "SBR", "QMR", "DoubleBottom", "DoubleTop", "VP", "Liquidity", "S/R", "Fib", "BOS", "CHOCH", "LiqSweep"].includes(t),
+        ).join(" + ") || "Structure",
+        apaModels,
+        invalidation: this.generationSvc.invalidationText(direction, bestSetup, mtfBias.invalidation),
+        confidenceFactors,
+        fibAnchors,
+        volumeProfile: volumeProfile ?? undefined,
+        multiTimeframeBias: mtfBias,
+        directionalBias: (htfBias ?? direction) as SignalDirection,
+        fundamentalBias: (newsLean?.bias === "bullish" || newsLean?.bias === "bearish" ? newsLean.bias : "neutral") as SignalDirection,
         riskPips: bestSetup.riskPips,
         rewardPips: bestSetup.rewardPips,
         tags: bestSetup.tags,
@@ -674,23 +916,261 @@ export class TechnicalSignalProvider implements SignalProvider {
       };
     }
 
-    const arrow =
-      direction === "bullish" ? "↑" : direction === "bearish" ? "↓" : "→";
-    return {
-      id: `${quote.instrument}-bias-${Date.now()}`,
-      instrument: quote.instrument,
-      type: "bias",
-      direction,
-      confidence: Math.round(confidence),
-      timeframe: "D1",
-      title: `${arrow} ${this.capitalize(direction)} · ${quote.instrument}`,
-      summary: `${reasons.join(". ") || "Bias only — no entry confluence"}. ${sessionNote}`,
-      technicalExplanation: `${reasons.join(". ") || "Bias only — no entry confluence"}. ${sessionNote}`,
-      fundamentalExplanation,
-      createdAt: now,
-      marketOpen,
-      marketState: quote.marketState,
+    if (!htfAligned) {
+      return biasCard(
+        "Daily and 4-hour structure disagree. No trade until they agree.",
+      );
+    }
+    if (!bestSetup) {
+      return biasCard(
+        "Daily bias is clear, but price is not at a valid entry zone. Do not trade.",
+      );
+    }
+    return biasCard(
+      "An entry model exists, but the target is too small for this style. Do not trade.",
+    );
+  }
+
+  /**
+   * Signal strength: a 0-100 score built only from rules of the model.
+   * Trend agreement, structure tags, entry readiness and reward quality add
+   * points. A high-impact news window removes points, because the spread
+   * widens and the fill is less reliable.
+   */
+  private strengthOf(
+    direction: SignalDirection,
+    d1: StructureBias | null,
+    h4: StructureBias | null,
+    h1: StructureBias | null,
+    setup: SetupResult,
+    newsPlay: boolean,
+  ): SignalStrength {
+    let score = 45;
+    const factors: string[] = [];
+    const add = (points: number, label: string) => {
+      score += points;
+      factors.push(points >= 0 ? `+ ${label}` : `- ${label}`);
     };
+
+    if (d1 === direction) add(9, "Daily trend agrees");
+    if (h4 === direction) add(9, "4-hour trend agrees");
+    if (h1 === direction) add(5, "1-hour trend agrees");
+
+    let tagPoints = 0;
+    const addTag = (name: string, points: number, label: string) => {
+      if (!setup.tags.includes(name) || tagPoints + points > 34) return;
+      tagPoints += points;
+      add(points, label);
+    };
+    addTag("BOS", 7, "Break of structure");
+    addTag("CHOCH", 7, "Change of character");
+    addTag("LiqSweep", 8, "Liquidity sweep");
+    addTag("OB", 6, "Order block");
+    addTag("Breaker", 7, "Breaker block");
+    addTag("FVG", 5, "Fair value gap");
+    addTag("VP", 5, "Volume profile level");
+    addTag("QM", 7, "Head and shoulders (QM) level");
+    addTag("Liquidity", 4, "Liquidity pool");
+    addTag("S/R", 3, "Support or resistance");
+    addTag("Fib", 3, "Fib retracement");
+
+    if (setup.entryStatus === "ready") add(6, "Price is at the entry now");
+
+    const rules = STYLE_RULES[setup.style];
+    const rrPoints = Math.round(
+      Math.min(8, Math.max(0, setup.riskReward - rules.minRr)),
+    );
+    if (rrPoints >= 1) {
+      add(rrPoints, `Reward 1:${setup.riskReward} against a 1:${rules.minRr} minimum`);
+    }
+    if (newsPlay) add(-4, "High-impact news window: wider spread");
+
+    score = Math.max(30, Math.min(96, Math.round(score)));
+    const grade: SignalStrength["grade"] =
+      score >= 85 ? "A+" : score >= 72 ? "A" : score >= 60 ? "B" : "C";
+    return { score, grade, factors };
+  }
+
+  /**
+   * Breaker blocks: order blocks that price has already closed through. A
+   * supply zone that price broke upward turns into demand, and a broken
+   * demand zone turns into supply. Price often returns to the broken block
+   * before the move continues, so it is a real entry level.
+   */
+  private findBreakerBlocks(
+    candles: MarketCandle[],
+    bias: SignalDirection,
+  ): Zone[] {
+    if (candles.length < 40 || bias === "neutral") return [];
+    const recent = candles.slice(-80);
+    const last = recent[recent.length - 1];
+    const opposite: SignalDirection = bias === "bullish" ? "bearish" : "bullish";
+    const zones = this.findOrderBlocks(recent, opposite).slice(-6);
+    const out: Zone[] = [];
+    for (const z of zones) {
+      // A breaker is confirmed only when price now trades beyond the far side.
+      const through = bias === "bullish" ? last.close > z.top : last.close < z.bottom;
+      if (!through) continue;
+      out.push({ ...z, kind: "breaker", direction: bias });
+    }
+    return out.slice(-3);
+  }
+
+  /**
+   * Fixed range volume profile over the recent swing: the point of control
+   * (POC, most traded price) and the value area edges (70% of volume). The
+   * POC and the value-area edges are prices where the market found fair value,
+   * so they work as entry levels and as confluence for other tools.
+   */
+  private volumeProfile(
+    candles: MarketCandle[],
+  ): { poc: number; vah: number; val: number } | null {
+    const slice = candles.slice(-120).filter((c) => c.high > c.low);
+    if (slice.length < 30) return null;
+    let low = Infinity;
+    let high = -Infinity;
+    for (const c of slice) {
+      low = Math.min(low, c.low);
+      high = Math.max(high, c.high);
+    }
+    if (!(high > low)) return null;
+    const bins = 40;
+    const step = (high - low) / bins;
+    if (!(step > 0)) return null;
+
+    const hist = new Array<number>(bins).fill(0);
+    for (const c of slice) {
+      const volume =
+        typeof c.volume === "number" && c.volume > 0
+          ? c.volume
+          : Math.max(c.high - c.low, step);
+      const first = Math.max(0, Math.min(bins - 1, Math.floor((c.low - low) / step)));
+      const lastBin = Math.max(0, Math.min(bins - 1, Math.floor((c.high - low) / step)));
+      const share = volume / (lastBin - first + 1);
+      for (let b = first; b <= lastBin; b++) hist[b] += share;
+    }
+    const total = hist.reduce((a, b) => a + b, 0);
+    if (!(total > 0)) return null;
+
+    let poc = 0;
+    for (let i = 1; i < bins; i++) if (hist[i] > hist[poc]) poc = i;
+
+    let lower = poc;
+    let upper = poc;
+    let counted = hist[poc];
+    while (counted < total * 0.7 && (lower > 0 || upper < bins - 1)) {
+      const downValue = lower > 0 ? hist[lower - 1] : -1;
+      const upValue = upper < bins - 1 ? hist[upper + 1] : -1;
+      if (upValue >= downValue) {
+        upper += 1;
+        counted += Math.max(0, upValue);
+      } else {
+        lower -= 1;
+        counted += Math.max(0, downValue);
+      }
+    }
+
+    return {
+      poc: low + step * (poc + 0.5),
+      vah: low + step * (upper + 1),
+      val: low + step * lower,
+    };
+  }
+
+  /**
+   * Head-and-shoulders level, called Quasimodo (QM) in SMC: a high, a low, a
+   * higher high (the head), then a lower low that sweeps the old low. The
+   * neckline level of the left shoulder is the entry. The stop goes beyond the
+   * sweep low. Bearish is the mirror image.
+   */
+  private findQmLevel(
+    candles: MarketCandle[],
+    bias: SignalDirection,
+  ): { level: number; stop: number } | null {
+    if (candles.length < 30 || bias === "neutral") return null;
+    const swings = this.findSwings(candles, 2);
+    if (swings.length < 5) return null;
+    const window = swings.slice(-7);
+
+    for (let i = window.length - 4; i >= 0; i--) {
+      const a = window[i];
+      const b = window[i + 1];
+      const c = window[i + 2];
+      const d = window[i + 3];
+      if (!a || !b || !c || !d) continue;
+
+      if (bias === "bullish") {
+        if (a.kind !== "high" || b.kind !== "low" || c.kind !== "high" || d.kind !== "low") continue;
+        if (!(c.price > a.price && d.price < b.price)) continue;
+        const after = candles.slice(d.index + 1);
+        if (!after.some((k) => k.close > b.price)) continue;
+        return { level: b.price, stop: d.price };
+      }
+
+      if (a.kind !== "low" || b.kind !== "high" || c.kind !== "low" || d.kind !== "high") continue;
+      if (!(c.price < a.price && d.price > b.price)) continue;
+      const after = candles.slice(d.index + 1);
+      if (!after.some((k) => k.close < b.price)) continue;
+      return { level: b.price, stop: d.price };
+    }
+    return null;
+  }
+
+  /**
+   * Resting liquidity: equal highs (stops of sellers) or equal lows (stops of
+   * buyers) within one fifth of an average range of each other. Price returns
+   * to these pools to fill orders before it turns, so they are entry levels.
+   */
+  private liquidityPools(
+    candles: MarketCandle[],
+    bias: SignalDirection,
+  ): { level: number; touches: number }[] {
+    if (candles.length < 30 || bias === "neutral") return [];
+    const swings = this.findSwings(candles, 2);
+    const side = bias === "bullish" ? "low" : "high";
+    const tolerance = this.avgRange(candles) * 0.2;
+    const points = swings.filter((s) => s.kind === side).slice(-12);
+    const used = new Set<number>();
+    const pools: { level: number; touches: number }[] = [];
+
+    for (let i = 0; i < points.length; i++) {
+      if (used.has(i)) continue;
+      const cluster = [points[i]];
+      for (let j = i + 1; j < points.length; j++) {
+        if (used.has(j)) continue;
+        if (Math.abs(points[j].price - points[i].price) <= tolerance) {
+          cluster.push(points[j]);
+          used.add(j);
+        }
+      }
+      if (cluster.length < 2) continue;
+      const prices = cluster.map((p) => p.price);
+      pools.push({
+        level: side === "low" ? Math.min(...prices) : Math.max(...prices),
+        touches: cluster.length,
+      });
+    }
+    return pools.slice(-3);
+  }
+
+  /** A wick through a liquidity pool that closes back inside is a sweep. */
+  private detectSweepAtPools(
+    candles: MarketCandle[],
+    bias: SignalDirection,
+    pools: { level: number }[],
+  ): { level: number } | null {
+    if (!pools.length || bias === "neutral") return null;
+    for (const candle of candles.slice(-3)) {
+      for (const pool of pools) {
+        if (bias === "bullish" && candle.low < pool.level && candle.close > pool.level) {
+          return { level: pool.level };
+        }
+        if (bias === "bearish" && candle.high > pool.level && candle.close < pool.level) {
+          return { level: pool.level };
+        }
+      }
+    }
+    return null;
   }
 
   // ─── Structure ───────────────────────────────────────────────────
@@ -711,6 +1191,64 @@ export class TechnicalSignalProvider implements SignalProvider {
       if (lh && ll) return "bearish";
     }
     return this.biasFromCandles(candles);
+  }
+
+  /**
+   * Structure read with a short plain reason, so the page can say why a chart
+   * is bullish, bearish or neutral.
+   */
+  private structureRead(candles: MarketCandle[]): {
+    bias: StructureBias;
+    note: string;
+  } | null {
+    if (candles.length < 12) return null;
+    const swings = this.findSwings(candles, 2);
+    if (swings.length >= 4) {
+      const highs = swings.filter((s) => s.kind === "high");
+      const lows = swings.filter((s) => s.kind === "low");
+      if (highs.length >= 2 && lows.length >= 2) {
+        const lastHigh = highs[highs.length - 1].price;
+        const prevHigh = highs[highs.length - 2].price;
+        const lastLow = lows[lows.length - 1].price;
+        const prevLow = lows[lows.length - 2].price;
+        if (lastHigh > prevHigh && lastLow > prevLow) {
+          return { bias: "bullish", note: "higher high and higher low" };
+        }
+        if (lastHigh < prevHigh && lastLow < prevLow) {
+          return { bias: "bearish", note: "lower high and lower low" };
+        }
+        // The swings disagree, so use the position in the range. This keeps
+        // the note in line with the bias the rest of the engine uses.
+        const fallback = this.biasFromCandles(candles);
+        if (fallback === "bullish") {
+          return {
+            bias: "bullish",
+            note: "mixed swings, but price holds above the middle of the range",
+          };
+        }
+        if (fallback === "bearish") {
+          return {
+            bias: "bearish",
+            note: "mixed swings, but price holds below the middle of the range",
+          };
+        }
+        return {
+          bias: "neutral",
+          note: "inside range: the last high and the last low point both ways",
+        };
+      }
+    }
+    const bias = this.biasFromCandles(candles);
+    if (!bias) return null;
+    return {
+      bias,
+      note:
+        bias === "bullish"
+          ? "price holds above the middle of the recent range"
+          : bias === "bearish"
+            ? "price holds below the middle of the recent range"
+            : "price sits on the middle of the recent range",
+    };
   }
 
   private detectBosChoch(
@@ -965,7 +1503,6 @@ export class TechnicalSignalProvider implements SignalProvider {
     bias: SignalDirection,
     entry: number,
     risk: number,
-    style: SignalSetupStyle,
   ): number {
     if (risk <= 0 || bias === "neutral") return 0;
     const swings = this.findSwings(candles, 2);
@@ -993,10 +1530,6 @@ export class TechnicalSignalProvider implements SignalProvider {
       if (range > 0) {
         addTarget(swingHigh + range * 0.272);
         addTarget(swingHigh + range * 0.618);
-        if (style === "swing") {
-          addTarget(swingHigh + range * 1.0);
-          addTarget(swingHigh + range * 1.618);
-        }
       }
     } else {
       const lows = swings
@@ -1008,10 +1541,6 @@ export class TechnicalSignalProvider implements SignalProvider {
       if (range > 0) {
         addTarget(swingLow - range * 0.272);
         addTarget(swingLow - range * 0.618);
-        if (style === "swing") {
-          addTarget(swingLow - range * 1.0);
-          addTarget(swingLow - range * 1.618);
-        }
       }
     }
 
@@ -1019,8 +1548,21 @@ export class TechnicalSignalProvider implements SignalProvider {
   }
 
   /**
-   * Build one setup from a real entry level (zone, fib, break-retest or sweep
-   * level), with the stop beyond that structure and style-based targets.
+   * Build one setup by applying the tools of the model together.
+   *
+   * Each tool gives a real price level: order block, breaker block, fair value
+   * gap, volume-profile POC and value-area edges, Fibonacci retracement,
+   * head-and-shoulders (QM) neckline, resting liquidity pools and support or
+   * resistance. A price becomes an entry only when all of these pass:
+   *
+   * 1. Price has triggered: a break of structure or a liquidity sweep in the
+   *    trade direction.
+   * 2. At least two tools agree within one ATR band of the level.
+   * 3. At least one agreeing tool is a primary tool (block, gap, profile).
+   * 4. The level is within reach of price, and the stop sits beyond the
+   *    structure that would invalidate it.
+   * 5. Structure gives the reward the style demands (quick 1:2, intraday 1:5,
+   *    swing 1:8).
    */
   private buildStyleSetup(
     candles: MarketCandle[],
@@ -1030,197 +1572,221 @@ export class TechnicalSignalProvider implements SignalProvider {
     timeframe: ChartTimeframe,
     style: SignalSetupStyle,
   ): SetupResult | null {
-    if (bias === "neutral" || candles.length < 25 || mid <= 0) return null;
+    if (bias === "neutral" || candles.length < 30 || mid <= 0) return null;
     const bull = bias === "bullish";
     const atr = this.atr(candles, 14);
     if (atr <= 0) return null;
 
-    const fvgs = this.findFvgZones(candles).filter((z) => z.direction === bias);
-    const obs = this.findOrderBlocks(candles, bias);
-    const srs = this.findSrZones(candles).filter((z) => z.direction === bias);
-    const sweep = this.detectLiquiditySweep(candles, bias);
-    const br = this.detectBreakRetest(candles, bias);
-    const fibs = this.fibAnchors(candles, bias);
-    const bos = this.detectBosChoch(candles);
+    const geometry = STYLE_GEOMETRY[style];
+    const agreeBand = atr * 0.4;
+    const readyBand = atr * 0.22;
+    const maxDist = atr * geometry.maxDistAtr;
 
-    const tags: string[] = [];
-    if (bos?.direction === bias) tags.push(bos.kind.toUpperCase());
-    if (fvgs.length) tags.push("FVG");
-    if (obs.length) tags.push("OB");
-    if (srs.length) tags.push("S/R");
-    if (sweep) tags.push("LiqSweep");
-    if (br) tags.push("BreakRetest");
-    if (fibs.length) tags.push("Fib");
-    if (tags.length < 2) return null;
-
-    // Entry must sit at a valid level close to price, not anywhere in the range.
-    const maxDist = atr * (style === "scalp" ? 1.0 : style === "intraday" ? 1.6 : 2.5);
-    const readyTol = atr * (style === "scalp" ? 0.18 : 0.22);
-
-    type Candidate = {
-      level: number;
-      stop: number;
+    interface Marker {
+      kind: string;
       label: string;
-      weight: number;
-      readyForced?: boolean;
+      price: number;
+      stop: number;
+      top: number;
+      bottom: number;
+      primary: boolean;
+    }
+    const markers: Marker[] = [];
+    const mark = (
+      kind: string,
+      label: string,
+      price: number,
+      stop: number,
+      primary: boolean,
+      top = price,
+      bottom = price,
+    ) => {
+      if (!(price > 0) || !(stop > 0)) return;
+      if (bull ? stop >= price : stop <= price) return;
+      markers.push({
+        kind,
+        label,
+        price,
+        stop,
+        top: Math.max(top, bottom),
+        bottom: Math.min(top, bottom),
+        primary,
+      });
     };
-    const candidates: Candidate[] = [];
 
-    const pushZone = (z: Zone, label: string, weight: number) => {
-      const width = Math.abs(z.top - z.bottom);
-      if (!(width > 0)) return;
-      if (bull) {
-        if (mid > z.top + atr * 0.15) {
-          // Price is above a bullish zone: limit at the proximal quarter.
-          const level = z.top - width * 0.25;
-          if (level > 0 && level < mid) {
-            candidates.push({ level, stop: z.bottom - atr * 0.15, label, weight });
-          }
-        } else if (mid >= z.bottom - atr * 0.15 && mid <= z.top + atr * 0.15) {
-          candidates.push({ level: mid, stop: z.bottom - atr * 0.15, label, weight, readyForced: true });
+    // 1. Order blocks, applied as the entry level of the impulse leg.
+    for (const z of this.findOrderBlocks(candles, bias)) {
+      mark(
+        "OB",
+        "order block",
+        bull ? z.top : z.bottom,
+        bull ? z.bottom - atr * 0.15 : z.top + atr * 0.15,
+        true,
+        z.top,
+        z.bottom,
+      );
+    }
+
+    // 2. Breaker blocks, applied as a retest of a broken block.
+    for (const z of this.findBreakerBlocks(candles, bias)) {
+      mark(
+        "Breaker",
+        "breaker block",
+        bull ? z.top : z.bottom,
+        bull ? z.bottom - atr * 0.15 : z.top + atr * 0.15,
+        true,
+        z.top,
+        z.bottom,
+      );
+    }
+
+    // 3. Fair value gaps, applied as the entry inside the imbalance.
+    for (const z of this.findFvgZones(candles).filter((z) => z.direction === bias)) {
+      mark(
+        "FVG",
+        "fair value gap",
+        bull ? z.top : z.bottom,
+        bull ? z.bottom - atr * 0.15 : z.top + atr * 0.15,
+        true,
+        z.top,
+        z.bottom,
+      );
+    }
+
+    // 4. Volume profile, applied as POC and value-area entries.
+    const profile = this.volumeProfile(candles);
+    if (profile) {
+      const stop = bull ? profile.val - atr * 0.3 : profile.vah + atr * 0.3;
+      mark("VP", "volume profile POC", profile.poc, stop, true);
+      mark("VP", "value area high", profile.vah, stop, true);
+      mark("VP", "value area low", profile.val, stop, true);
+    }
+
+    // 5. Fibonacci retracement of the impulse leg.
+    for (const fib of this.fibAnchors(candles, bias)) {
+      mark("Fib", `fib ${fib.ratio}`, fib.level, fib.stop, false);
+    }
+
+    // 6. Head and shoulders (QM) neckline entry.
+    const qm = this.findQmLevel(candles, bias);
+    if (qm) mark("QM", "head and shoulders (QM) level", qm.level, qm.stop, true);
+
+    // 7. Resting liquidity pools.
+    const pools = this.liquidityPools(candles, bias);
+    for (const pool of pools) {
+      mark(
+        "Liquidity",
+        "equal-liquidity pool",
+        pool.level,
+        bull ? pool.level - atr * 0.45 : pool.level + atr * 0.45,
+        false,
+      );
+    }
+
+    // 8. Support and resistance clusters.
+    for (const z of this.findSrZones(candles).filter((z) => z.direction === bias)) {
+      mark(
+        "S/R",
+        "support/resistance",
+        bull ? z.top : z.bottom,
+        bull ? z.bottom - atr * 0.2 : z.top + atr * 0.2,
+        false,
+        z.top,
+        z.bottom,
+      );
+    }
+
+    // Trigger: the model needs a shift or a sweep before an entry can exist.
+    const structure = this.detectBosChoch(candles);
+    const sweep = this.detectSweepAtPools(candles, bias, pools);
+    const shift = structure?.direction === bias ? structure.kind : null;
+    if (!shift && !sweep) return null;
+
+    let chosen:
+      | {
+          marker: Marker;
+          agreeing: Marker[];
+          score: number;
+          ready: boolean;
+          inZone: boolean;
         }
-      } else if (mid < z.bottom - atr * 0.15) {
-        const level = z.bottom + width * 0.25;
-        if (level > mid) {
-          candidates.push({ level, stop: z.top + atr * 0.15, label, weight });
-        }
-      } else if (mid <= z.top + atr * 0.15 && mid >= z.bottom - atr * 0.15) {
-        candidates.push({ level: mid, stop: z.top + atr * 0.15, label, weight, readyForced: true });
+      | null = null;
+
+    for (const marker of markers) {
+      // A buy works with a zone at or below price, a sell with one at or
+      // above. A zone that holds price right now always counts.
+      if (bull ? marker.bottom > mid + readyBand : marker.top < mid - readyBand) {
+        continue;
       }
-    };
-    for (const z of obs) pushZone(z, "order block", 3.0);
-    for (const z of fvgs) pushZone(z, "fair value gap", 2.8);
-    for (const z of srs) pushZone(z, "support/resistance", 2.6);
+      const dist =
+        bull
+          ? mid > marker.top
+            ? mid - marker.top
+            : 0
+          : mid < marker.bottom
+            ? marker.bottom - mid
+            : 0;
+      if (dist > maxDist) continue;
 
-    const fibRatio = style === "swing" ? 0.618 : 0.5;
-    const fib =
-      fibs.find((f) => Math.abs(f.ratio - fibRatio) < 0.01) ??
-      fibs.find((f) => Math.abs(f.ratio - 0.618) < 0.01);
-    if (fib) {
-      const valid = bull ? fib.level < mid : fib.level > mid;
-      if (valid) {
-        candidates.push({
-          level: fib.level,
-          stop: fib.stop,
-          label: `fib ${fib.ratio} retracement`,
-          weight: 2.0,
-        });
+      const agreeing = markers.filter(
+        (other) => Math.abs(other.price - marker.price) <= agreeBand,
+      );
+      const kinds = new Set(agreeing.map((other) => other.kind));
+      if (kinds.size < 2) continue;
+      if (!agreeing.some((other) => other.primary)) continue;
+
+      // Price is inside the zone: it has reacted from it and the zone is
+      // still valid, so the trade is taken now at the market price.
+      const inZone = mid <= marker.top && mid >= marker.bottom;
+      const ready = inZone || dist <= readyBand;
+      let score = 0;
+      for (const kind of kinds) score += KIND_WEIGHT[kind] ?? 1;
+      score += inZone ? 4 : ready ? 2 : 0;
+      score -= (dist / atr) * 0.8;
+
+      if (!chosen || score > chosen.score) {
+        chosen = { marker, agreeing, score, ready, inZone };
       }
     }
 
-    if (br) {
-      const swings = this.findSwings(candles, 2);
-      if (bull) {
-        const highs = swings.filter((s) => s.kind === "high");
-        const level = highs.length >= 2 ? highs[highs.length - 2].price : 0;
-        if (level > 0 && level < mid) {
-          candidates.push({ level, stop: level - atr * 0.8, label: "broken resistance retest", weight: 2.9 });
-        }
-      } else {
-        const lows = swings.filter((s) => s.kind === "low");
-        const level = lows.length >= 2 ? lows[lows.length - 2].price : 0;
-        if (level > 0 && level > mid) {
-          candidates.push({ level, stop: level + atr * 0.8, label: "broken support retest", weight: 2.9 });
-        }
-      }
-    }
+    if (!chosen) return null;
 
-    if (sweep) {
-      const swings = this.findSwings(candles, 2);
-      const prev = candles[candles.length - 2];
-      if (bull) {
-        const lows = swings.filter((s) => s.kind === "low").slice(-3);
-        if (lows.length) {
-          const level = Math.min(...lows.map((l) => l.price));
-          if (level < mid) {
-            candidates.push({
-              level,
-              stop: Math.min(level, prev.low) - atr * 0.35,
-              label: "liquidity sweep reclaim",
-              weight: 2.7,
-            });
-          }
-        }
-      } else {
-        const highs = swings.filter((s) => s.kind === "high").slice(-3);
-        if (highs.length) {
-          const level = Math.max(...highs.map((h) => h.price));
-          if (level > mid) {
-            candidates.push({
-              level,
-              stop: Math.max(level, prev.high) + atr * 0.35,
-              label: "liquidity sweep reclaim",
-              weight: 2.7,
-            });
-          }
-        }
-      }
-    }
-
-    let anchor: (Candidate & { dist: number }) | null = null;
-    let anchorScore = -Infinity;
-    for (const c of candidates) {
-      const dist = Math.abs(mid - c.level);
-      if (!c.readyForced && dist > maxDist) continue;
-      const score = c.weight - (dist / atr) * 0.5 + (c.readyForced ? 1 : 0);
-      if (score > anchorScore) {
-        anchorScore = score;
-        anchor = { ...c, dist };
-      }
-    }
-    if (!anchor) return null;
-
-    const entry = +anchor.level.toFixed(precision);
+    const entryStatus: "ready" | "pending" = chosen.ready ? "ready" : "pending";
+    const entry = +(
+      chosen.inZone ? mid : chosen.marker.price
+    ).toFixed(precision);
     if (!(entry > 0)) return null;
-    const entryStatus: "ready" | "pending" =
-      anchor.readyForced || anchor.dist <= readyTol ? "ready" : "pending";
 
-    // Stop loss: beyond the structure that invalidates the setup, plus a
-    // volatility buffer. Never tighter than the style minimum.
-    const buffer = Math.max(
-      atr * (style === "scalp" ? 0.45 : style === "intraday" ? 0.6 : 0.9),
-      entry * (style === "scalp" ? 0.0004 : style === "intraday" ? 0.0006 : 0.001),
-    );
-    const structStop = bull
-      ? Math.min(anchor.stop, entry - atr * 0.1)
-      : Math.max(anchor.stop, entry + atr * 0.1);
+    // Stop loss: beyond the structure that invalidates the setup, with a
+    // volatility buffer, and never tighter than the style minimum.
+    const structureStop = chosen.inZone
+      ? bull
+        ? Math.min(chosen.marker.bottom, entry - atr * 0.1)
+        : Math.max(chosen.marker.top, entry + atr * 0.1)
+      : bull
+        ? Math.min(chosen.marker.stop, entry - atr * 0.1)
+        : Math.max(chosen.marker.stop, entry + atr * 0.1);
+    const buffer = Math.max(atr * geometry.buffer, entry * geometry.minRiskPct * 0.5);
     let stopLoss = +(
-      bull ? structStop - buffer : structStop + buffer
+      bull ? structureStop - buffer : structureStop + buffer
     ).toFixed(precision);
 
     let risk = bull ? entry - stopLoss : stopLoss - entry;
-    const minRisk = Math.max(
-      atr * (style === "scalp" ? 0.9 : style === "intraday" ? 1.25 : 1.6),
-      entry * (style === "scalp" ? 0.0008 : style === "intraday" ? 0.0012 : 0.002),
-    );
-    const maxRisk = entry * (style === "scalp" ? 0.008 : style === "intraday" ? 0.02 : 0.045);
+    const minRisk = Math.max(atr * geometry.minRiskAtr, entry * geometry.minRiskPct);
     if (risk < minRisk) {
-      stopLoss = +(
-        bull ? entry - minRisk : entry + minRisk
-      ).toFixed(precision);
+      stopLoss = +(bull ? entry - minRisk : entry + minRisk).toFixed(precision);
       risk = bull ? entry - stopLoss : stopLoss - entry;
     }
-    if (!(risk > 0) || risk > maxRisk) return null;
+    if (!(risk > 0) || risk > entry * geometry.maxRiskPct) return null;
 
     const rules = STYLE_RULES[style];
-    const structureRr = this.structureRr(candles, bias, entry, risk, style);
+    const structureRr = this.structureRr(candles, bias, entry, risk);
     let finalRr: number;
 
-    if (style === "scalp") {
-      // Short-term setup: about 1:2 or lower. Reject when the first opposite
-      // level sits closer than 1.2R.
-      if (structureRr > 0 && structureRr < 1.2) return null;
-      finalRr = structureRr >= 1.5 ? Math.min(rules.maxRr, structureRr) : 2.0;
-    } else if (style === "intraday") {
-      finalRr =
-        structureRr >= rules.minRr
-          ? Math.min(rules.maxRr, structureRr)
-          : 5 + Math.min(4, Math.max(0, tags.length - 2)) * 0.5;
-    } else {
-      // Swing setup: needs a multi-target structure to reach 1:8 or better.
-      if (structureRr < 5) return null;
-      finalRr = Math.max(rules.minRr, Math.min(rules.maxRr, structureRr));
-    }
+    // Targets come from real structure. If structure does not reach the
+    // reward the style needs, there is no setup.
+    if (structureRr < rules.minRr) return null;
+    finalRr = Math.min(rules.maxRr, structureRr);
 
     finalRr = Math.round(finalRr * 10) / 10;
     if (finalRr < rules.minRr || finalRr > rules.maxRr) return null;
@@ -1231,21 +1797,24 @@ export class TechnicalSignalProvider implements SignalProvider {
     const takeProfit2 = level(rules.tp2R);
     const takeProfit3 = level(finalRr);
 
-    if (
-      bull &&
-      !(stopLoss < entry && takeProfit1 > entry && takeProfit3 > entry)
-    ) {
-      return null;
-    }
-    if (
-      !bull &&
-      !(stopLoss > entry && takeProfit1 < entry && takeProfit3 < entry)
-    ) {
-      return null;
+    if (bull && !(stopLoss < entry && takeProfit1 > entry && takeProfit3 > entry)) return null;
+    if (!bull && !(stopLoss > entry && takeProfit1 < entry && takeProfit3 < entry)) return null;
+
+    // Tags list the tools that agree on this exact level, so the card shows
+    // what the entry is built from.
+    const tags: string[] = [];
+    if (chosen.inZone) tags.push("InZone");
+    if (shift === "bos") tags.push("BOS");
+    if (shift === "choch") tags.push("CHOCH");
+    if (sweep) tags.push("LiqSweep");
+    for (const kind of new Set(chosen.agreeing.map((other) => other.kind))) {
+      tags.push(kind);
     }
 
+    const anchorLabels = [...new Set(chosen.agreeing.map((other) => other.label))];
     const finalRisk = Math.abs(entry - stopLoss);
     const riskPip = precision >= 4 ? 0.0001 : precision === 3 ? 0.01 : 0.1;
+
     return {
       entry,
       stopLoss,
@@ -1259,7 +1828,7 @@ export class TechnicalSignalProvider implements SignalProvider {
       timeframe,
       style,
       entryStatus,
-      anchor: anchor.label,
+      anchor: anchorLabels.slice(0, 3).join(" + "),
       tags,
     };
   }
@@ -1297,10 +1866,10 @@ export class TechnicalSignalProvider implements SignalProvider {
    * linked MT5 account the same hit asks the bridge to set break even on the
    * matching broker position.
    */
-  private applyTracking(
+  private async applyTracking(
     signal: TradingSignal,
     quote: MarketQuote,
-  ): TradingSignal {
+  ): Promise<TradingSignal> {
     if (
       signal.type !== "setup" ||
       signal.entry === undefined ||
@@ -1321,18 +1890,27 @@ export class TechnicalSignalProvider implements SignalProvider {
         timeframe: signal.timeframe,
         style,
         entry: signal.entry,
+        initialStopLoss: signal.stopLoss,
         stopLoss: signal.stopLoss,
         takeProfit1: signal.takeProfit1,
+        takeProfit2: signal.takeProfit2,
+        takeProfit3: signal.takeProfit3 ?? signal.takeProfit,
         createdAt: now,
         tp1Hit: false,
+        tp2Hit: false,
+        tp3Hit: false,
         breakEvenSet: false,
         brokerBreakEvenRequested: false,
       };
       this.trackedSetups.set(key, tracked);
     } else if (!tracked.tp1Hit) {
+      // Before the first target, follow the latest scan levels.
       tracked.entry = signal.entry;
+      tracked.initialStopLoss = signal.stopLoss;
       tracked.stopLoss = signal.stopLoss;
       tracked.takeProfit1 = signal.takeProfit1;
+      tracked.takeProfit2 = signal.takeProfit2;
+      tracked.takeProfit3 = signal.takeProfit3 ?? signal.takeProfit;
     }
 
     const price =
@@ -1340,37 +1918,73 @@ export class TechnicalSignalProvider implements SignalProvider {
       (quote.bid !== undefined && quote.ask !== undefined
         ? (quote.bid + quote.ask) / 2
         : undefined);
-    this.tradeHistory?.observe(signal, price);
-    if (!tracked.tp1Hit && price !== undefined && price > 0) {
-      const hit =
-        signal.direction === "bullish"
-          ? price >= tracked.takeProfit1
-          : price <= tracked.takeProfit1;
-      if (hit) {
-        tracked.tp1Hit = true;
-        tracked.breakEvenSet = true;
-        tracked.tp1HitAt = new Date(now).toISOString();
-        this.logger.log(
-          `TP1 hit on ${signal.instrument} (${signal.timeframe} ${signal.direction}) — break-even set at ${tracked.entry}`,
-        );
-        if (this.mt5 && !tracked.brokerBreakEvenRequested) {
-          tracked.brokerBreakEvenRequested = true;
-          void this.mt5
-            .moveToBreakEven({
-              symbol: tracked.symbol,
-              direction: tracked.direction,
-              entry: tracked.entry,
-              takeProfit1: tracked.takeProfit1,
-            })
-            .then((result) => {
-              if (result?.moved) {
-                this.logger.log(
-                  `Broker break even on ${tracked?.symbol}: ${result.message}`,
-                );
-              }
-            });
-        }
+    let high: number | undefined;
+    let low: number | undefined;
+    try {
+      const candles = await this.safeHistory(signal.instrument, signal.timeframe);
+      const last = candles.length ? candles[candles.length - 1] : undefined;
+      high = last?.high;
+      low = last?.low;
+    } catch {
+      high = undefined;
+      low = undefined;
+    }
+    this.tradeHistory?.observe(signal, price, high, low, Date.now());
+
+    const bull = signal.direction === "bullish";
+    const reached = (level: number | undefined): boolean =>
+      typeof level === "number" &&
+      price !== undefined &&
+      price > 0 &&
+      (bull ? price >= level : price <= level);
+    const stamp = new Date(now).toISOString();
+
+    // TP1: move the stop to entry so the trade is risk free.
+    if (!tracked.tp1Hit && reached(tracked.takeProfit1)) {
+      tracked.tp1Hit = true;
+      tracked.tp1HitAt = stamp;
+      tracked.breakEvenSet = true;
+      tracked.stopLoss = tracked.entry;
+      this.logger.log(
+        `TP1 hit on ${signal.instrument} (${signal.timeframe} ${signal.direction}) — break-even set at ${tracked.entry}`,
+      );
+      if (this.mt5 && !tracked.brokerBreakEvenRequested) {
+        tracked.brokerBreakEvenRequested = true;
+        void this.mt5
+          .moveToBreakEven({
+            symbol: tracked.symbol,
+            direction: tracked.direction,
+            entry: tracked.entry,
+            takeProfit1: tracked.takeProfit1,
+          })
+          .then((result) => {
+            if (result?.moved) {
+              this.logger.log(
+                `Broker break even on ${tracked?.symbol}: ${result.message}`,
+              );
+            }
+          });
       }
+    }
+
+    // TP2: trail the stop up to TP1.
+    if (tracked.tp1Hit && !tracked.tp2Hit && reached(tracked.takeProfit2)) {
+      tracked.tp2Hit = true;
+      tracked.tp2HitAt = stamp;
+      tracked.stopLoss = tracked.takeProfit1;
+      this.logger.log(
+        `TP2 hit on ${signal.instrument} (${signal.timeframe} ${signal.direction}) — stop trailed to TP1 ${tracked.takeProfit1}`,
+      );
+    }
+
+    // TP3 (full target): trail the stop up to TP2.
+    if (tracked.tp2Hit && !tracked.tp3Hit && reached(tracked.takeProfit3)) {
+      tracked.tp3Hit = true;
+      tracked.tp3HitAt = stamp;
+      tracked.stopLoss = tracked.takeProfit2 ?? tracked.takeProfit1;
+      this.logger.log(
+        `TP3 hit on ${signal.instrument} (${signal.timeframe} ${signal.direction}) — full target, stop trailed to ${tracked.stopLoss}`,
+      );
     }
 
     if (!tracked.tp1Hit) return signal;
@@ -1378,8 +1992,13 @@ export class TechnicalSignalProvider implements SignalProvider {
       ...signal,
       tp1Hit: true,
       tp1HitAt: tracked.tp1HitAt,
+      tp2Hit: tracked.tp2Hit,
+      tp2HitAt: tracked.tp2HitAt,
+      tp3Hit: tracked.tp3Hit,
+      tp3HitAt: tracked.tp3HitAt,
       breakEvenSet: tracked.breakEvenSet,
-      stopLoss: tracked.breakEvenSet ? tracked.entry : signal.stopLoss,
+      initialStopLoss: tracked.initialStopLoss,
+      stopLoss: tracked.stopLoss,
     };
   }
 

@@ -37,6 +37,15 @@ type NotificationsContextValue = {
   open: boolean;
   setOpen: (v: boolean) => void;
   live: boolean;
+  /** Add an alert from any component (for example a TP hit seen on the chart). */
+  push: (n: {
+    id: string;
+    kind: AlertKind;
+    title: string;
+    body: string;
+    href?: string;
+    createdAt?: number;
+  }) => void;
 };
 
 const NotificationsContext = createContext<NotificationsContextValue | null>(
@@ -125,6 +134,7 @@ function isAlertKind(v: string): v is AlertKind {
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const { favorites } = useMarketFavorites();
   const [items, setItems] = useState<AppNotification[]>([]);
+  const [toasts, setToasts] = useState<AppNotification[]>([]);
   const [open, setOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [live, setLive] = useState(false);
@@ -157,7 +167,34 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       if (prev.some((p) => p.id === n.id)) return prev;
       return [n, ...prev].slice(0, 80);
     });
+    // Drop a live alert card on screen so a TP hit is seen at once.
+    setToasts((prev) => [...prev.filter((t) => t.id !== n.id), n].slice(-4));
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== n.id));
+    }, 15_000);
   }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const push = useCallback(
+    (n: {
+      id: string;
+      kind: AlertKind;
+      title: string;
+      body: string;
+      href?: string;
+      createdAt?: number;
+    }) => {
+      pushOne({
+        ...n,
+        createdAt: n.createdAt ?? Date.now(),
+        read: false,
+      });
+    },
+    [pushOne],
+  );
 
   // WebSocket live channel
   useEffect(() => {
@@ -278,24 +315,51 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
                 : s.direction === "bearish"
                   ? "SELL"
                   : "BIAS";
+            const sym = s.instrument.toUpperCase();
+            const baseId = `${s.instrument}:${s.timeframe}:${s.direction}:${s.entry ?? ""}`;
+            const chartHref = `/charts?symbol=${encodeURIComponent(sym)}&timeframe=${encodeURIComponent(s.timeframe)}&setupId=${encodeURIComponent(s.id)}`;
+            if (s.tp3Hit) {
+              pushOne({
+                id: `tp3:${baseId}`,
+                kind: "tp",
+                title: `TP 3 hit (full target) · ${sym}`,
+                body: `Setup reached TP 3. Stop loss moved to TP 2${s.takeProfit2 != null ? ` (${s.takeProfit2})` : ""}.`,
+                href: chartHref,
+                createdAt: Date.now(),
+                read: false,
+              });
+              continue;
+            }
+            if (s.tp2Hit) {
+              pushOne({
+                id: `tp2:${baseId}`,
+                kind: "tp",
+                title: `TP 2 hit · ${sym}`,
+                body: `Stop loss moved to TP 1${s.takeProfit1 != null ? ` (${s.takeProfit1})` : ""}.`,
+                href: chartHref,
+                createdAt: Date.now(),
+                read: false,
+              });
+              continue;
+            }
             if (s.tp1Hit) {
               pushOne({
-                id: `tp1:${s.instrument}:${s.timeframe}:${s.direction}:${s.tp1HitAt ?? ""}`,
+                id: `tp1:${baseId}`,
                 kind: "tp",
-                title: `TP 1 hit · ${s.instrument}`,
+                title: `TP 1 hit · ${sym}`,
                 body: `Set break even: move stop loss to entry ${s.entry}. Risk is now zero.`,
-                href: "/signals",
+                href: chartHref,
                 createdAt: Date.now(),
                 read: false,
               });
               continue;
             }
             pushOne({
-              id: `setup:${s.instrument}:${s.timeframe}:${s.direction}:${s.entry ?? ""}`,
+              id: `setup:${baseId}`,
               kind: "setup",
-              title: `Setup · ${s.instrument}`,
+              title: `Setup · ${sym}`,
               body: `${dir} ${s.timeframe}${s.entry != null ? ` · entry ${s.entry}` : ""}${s.takeProfit1 != null ? ` · TP1 ${s.takeProfit1}` : ""}${s.takeProfit3 != null ? ` · TP3 ${s.takeProfit3}` : ""}${s.riskReward != null ? ` · R:R 1:${s.riskReward}` : ""}`,
-              href: "/signals",
+              href: chartHref,
               createdAt: Date.now(),
               read: false,
             });
@@ -375,11 +439,40 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     open,
     setOpen,
     live,
+    push,
   };
 
   return (
     <NotificationsContext.Provider value={value}>
       {children}
+      <div className="notif-toasts" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`notif-toast notif-toast-${t.kind}`} role="status">
+            <div className="notif-toast-head">
+              <span className={`notif-kind notif-kind-${t.kind}`}>{kindLabel(t.kind)}</span>
+              <button
+                type="button"
+                className="notif-toast-x"
+                aria-label="Dismiss alert"
+                onClick={() => dismissToast(t.id)}
+              >
+                ×
+              </button>
+            </div>
+            <strong>{t.title}</strong>
+            <span className="notif-toast-body">{t.body}</span>
+            {t.href ? (
+              <Link
+                href={t.href}
+                className="notif-toast-link"
+                onClick={() => dismissToast(t.id)}
+              >
+                Open chart →
+              </Link>
+            ) : null}
+          </div>
+        ))}
+      </div>
     </NotificationsContext.Provider>
   );
 }

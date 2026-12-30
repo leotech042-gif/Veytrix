@@ -1,7 +1,10 @@
 import type {
   Mt5ActionResult,
+  Mt5AutoTradeSettings,
+  Mt5AutoTradeState,
   Mt5BrokerListResponse,
   Mt5LoginRequest,
+  Mt5OrderResult,
   Mt5Status,
 } from "@veytrix/shared";
 
@@ -43,6 +46,32 @@ export function loginMt5(input: Mt5LoginRequest): Promise<Mt5ActionResult> {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
+  });
+}
+
+export function getAutoTradeState(): Promise<Mt5AutoTradeState> {
+  return request<Mt5AutoTradeState>("/mt5/auto-trade");
+}
+
+export function updateAutoTradeSettings(
+  patch: Partial<Mt5AutoTradeSettings>,
+): Promise<Mt5AutoTradeState> {
+  return request<Mt5AutoTradeState>("/mt5/auto-trade/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+export function runAutoTradeScan(): Promise<Mt5AutoTradeState> {
+  return request<Mt5AutoTradeState>("/mt5/auto-trade/scan", { method: "POST" });
+}
+
+export function tradeSetupOnMt5(signalId: string): Promise<Mt5OrderResult> {
+  return request<Mt5OrderResult>("/mt5/auto-trade/trade", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ signalId }),
   });
 }
 

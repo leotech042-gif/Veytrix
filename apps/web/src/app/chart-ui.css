@@ -355,6 +355,34 @@
 }
 .tv-symbol-caret { color: var(--muted); font-size: 9px; }
 
+.tv-symbol-fav-pairs {
+  display: flex;
+  gap: 4px;
+  max-width: 220px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.tv-symbol-fav-pairs::-webkit-scrollbar { display: none; }
+.tv-symbol-fav-pairs::-webkit-scrollbar { display: none; }
+.tv-symbol-fav-pair {
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tv-symbol-fav-pair.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated));
+  color: var(--accent);
+}
 .tv-symbol-pop {
   position: absolute;
   top: calc(100% + 6px);
@@ -777,8 +805,8 @@
     color: var(--accent);
   }
 
-  /* Keep the last pane clear of the floating bar. */
-  .tv-canvas { bottom: 56px; }
+  /* Let the chart fill the pane; the floating bar sits on top of it. */
+  .tv-canvas { bottom: 0; }
   .tv-legend { left: 46px; top: 8px; max-width: calc(100% - 60px); }
   .tv-watermark { bottom: 62px; }
   .tv-menu {
@@ -1003,3 +1031,343 @@
 /* Hide TradingView attribution; Veytrix branding is used instead. */
 .tv-lightweight-charts a { display: none !important; }
 
+
+/* ---------------- Favourite pair / timeframe strips ---------------- */
+.tv-fav-strips {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+.tv-fav-pairs,
+.tv-fav-times {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.tv-fav-pairs::-webkit-scrollbar,
+.tv-fav-times::-webkit-scrollbar { display: none; }
+.tv-fav-pair,
+.tv-fav-time {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tv-fav-pair.active,
+.tv-fav-time.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+}
+.tv-draw-favorites {
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  scrollbar-width: none;
+}
+.tv-draw-favorites::-webkit-scrollbar { display: none; }
+.tv-draw-favorite {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tv-draw-favorite.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.tv-draw-favorites-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.tv-draw-star,
+.tv-time-star {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.tv-draw-star.on,
+.tv-time-star.on { color: var(--accent); }
+
+/* Markets: keep rows from stretching to fill the container */
+.markets-screen-wrap .watchlist-screen {
+  justify-content: flex-start;
+}
+.markets-screen-wrap .watchlist-list {
+  align-content: start;
+}
+
+.tv-legend-countdown { margin-left: 6px; padding: 2px 6px; border-radius: 6px; background: rgba(0,229,192,0.12); color: var(--accent); font-weight: 700; font-size: 11px; }
+
+.tv-price-box {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+  border: 1px solid var(--border-subtle);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  min-width: 92px;
+}
+.tv-price-box-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--text-secondary); }
+.tv-price-box-row b { color: var(--text); font-weight: 700; }
+.tv-price-box-label { color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 9px; }
+.tv-price-box-countdown b { color: var(--accent); }
+
+/* Floating quick drawing toolbar over the chart */
+.tv-draw-float {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(8px);
+}
+.tv-draw-float button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.tv-draw-float button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--text);
+}
+.tv-draw-float button.active {
+  background: var(--accent);
+  color: #04120f;
+}
+.tv-draw-float button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.tv-draw-float button.tv-draw-float-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  color: var(--danger);
+}
+.tv-draw-float-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--border);
+}
+@media (max-width: 899px) {
+  .tv-draw-float {
+    top: 44px;
+    gap: 0;
+    padding: 3px 4px;
+  }
+  .tv-draw-float button {
+    width: 27px;
+    height: 27px;
+    font-size: 13px;
+  }
+}
+
+/* Live price + candle countdown tag on the right price axis */
+.tv-axis-tag {
+  position: absolute;
+  right: 0;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: calc(var(--axis-w, 64px) + 6px);
+  padding: 3px 4px 3px 6px;
+  border-radius: 3px;
+  background: #0b0b0c;
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-50%);
+  pointer-events: none;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45);
+}
+.tv-axis-tag-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.tv-axis-tag-sym { font-size: 10px; font-weight: 600; opacity: 0.92; }
+.tv-axis-tag-price { font-weight: 700; }
+.tv-axis-tag-time {
+  display: block;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Selected drawing settings bar (TradingView-style) */
+.tv-draw-settings {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 16px);
+  padding: 4px 6px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(8px);
+}
+.tv-ds-grip {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: -2px;
+  line-height: 1;
+  user-select: none;
+}
+.tv-ds-color {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.tv-ds-color input[type="color"] {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+}
+.tv-ds-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.tv-ds-btn:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--text);
+}
+.tv-ds-btn.active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.tv-ds-btn.tv-ds-danger:hover {
+  color: #ef5350;
+  background: color-mix(in srgb, #ef5350 16%, transparent);
+}
+.tv-ds-width {
+  height: 30px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tv-ds-width:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.tv-ds-width option { background: var(--bg-elevated); color: var(--text); }
+.tv-ds-more {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 230px;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  font-size: 11.5px;
+  color: var(--text);
+}
+.tv-ds-more-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tv-ds-more-row input[type="color"] { width: 28px; height: 22px; padding: 0; border: 0; background: transparent; }
+.tv-ds-more-row input[type="range"] { flex: 1; min-width: 80px; }
+.tv-ds-more-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.tv-ds-more-actions button {
+  height: 26px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.tv-ds-more-actions button:hover { color: var(--text); }
+@media (max-width: 899px) {
+  .tv-draw-settings { top: 44px; }
+  .tv-draw-settings .tv-ds-btn,
+  .tv-draw-settings .tv-ds-color { width: 28px; height: 28px; }
+}
+.tv-chart-compact .tv-draw-float { max-width: calc(100% - 10px); }
+.tv-chart-compact .tv-draw-float button { width: 24px; height: 24px; font-size: 12px; }
+.tv-chart-compact .tv-draw-float-sep { margin: 0 1px; }

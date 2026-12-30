@@ -46,6 +46,17 @@ export class MarketDataController {
     return this.marketData.getQuotes();
   }
 
+  @Get("quote")
+  getQuote(@Query("instrument") instrument: string | undefined) {
+    if (!instrument || !/^[A-Za-z0-9._/-]{3,30}$/.test(instrument)) {
+      throw new BadRequestException({
+        code: "INVALID_QUOTE_QUERY",
+        message: "Provide a valid instrument symbol.",
+      });
+    }
+    return this.marketData.getQuote(instrument);
+  }
+
   @Get("history")
   getHistory(
     @Query("instrument") instrument: string | undefined,

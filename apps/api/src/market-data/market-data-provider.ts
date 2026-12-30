@@ -12,6 +12,8 @@ export interface MarketDataProvider {
   getStatus(): MarketDataStatus | Promise<MarketDataStatus>;
   getInstruments?(): Promise<readonly MarketInstrument[]>;
   getQuotes(): Promise<readonly MarketQuote[]>;
+  /** Fast single-instrument quote used by the live chart. */
+  getQuote?(instrument: string): Promise<MarketQuote | null>;
   getHistory?(
     instrument: string,
     timeframe: ChartTimeframe,
