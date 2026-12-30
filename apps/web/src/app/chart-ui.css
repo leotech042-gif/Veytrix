@@ -738,10 +738,11 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    position: absolute;
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
+    position: relative;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    margin: 8px;
     z-index: 6;
     padding: 5px 6px;
     border: 1px solid var(--border-subtle);
@@ -808,7 +809,7 @@
   /* Let the chart fill the pane; the floating bar sits on top of it. */
   .tv-canvas { bottom: 0; }
   .tv-legend { left: 46px; top: 8px; max-width: calc(100% - 60px); }
-  .tv-watermark { bottom: 62px; }
+  .tv-watermark { bottom: 12px; }
   .tv-menu {
     position: fixed;
     left: 8px;

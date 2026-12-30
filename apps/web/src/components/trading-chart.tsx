@@ -188,8 +188,11 @@ type SeriesRefs = {
   ema: ISeriesApi<SeriesType> | null;
   bollinger: ISeriesApi<SeriesType>[];
   volume: ISeriesApi<SeriesType> | null;
+  volumePane: any;
   rsi: ISeriesApi<SeriesType> | null;
+  rsiPane: any;
   macd: { hist: ISeriesApi<SeriesType>; line: ISeriesApi<SeriesType>; signal: ISeriesApi<SeriesType> } | null;
+  macdPane: any;
   byTime: Map<number, MarketCandle>;
 };
 
@@ -265,7 +268,7 @@ export function TradingChart({
   const canvasRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const byTimeRef = useRef(new Map<number, MarketCandle>());
-  const seriesRef = useRef<SeriesRefs>({ chart: null, main: null, sma: null, ema: null, bollinger: [], volume: null, rsi: null, macd: null, byTime: new Map() });
+  const seriesRef = useRef<SeriesRefs>({ chart: null, main: null, sma: null, ema: null, bollinger: [], volume: null, volumePane: null, rsi: null, rsiPane: null, macd: null, macdPane: null, byTime: new Map() });
   const candlesRef = useRef<MarketCandle[]>([]);
   const hasFittedRef = useRef(false);
   const drawingManagerRef = useRef<DrawingManager | null>(null);
@@ -324,6 +327,8 @@ export function TradingChart({
     } catch { /* ignore */ }
     return defaultStudies;
   });
+  const studiesRef = useRef<Studies>(studies);
+  useEffect(() => { studiesRef.current = studies; }, [studies]);
   const [candles, setCandles] = useState<MarketCandle[]>([]);
   const [quote, setQuote] = useState<MarketQuote | null>(null);
   const [loading, setLoading] = useState(true);
@@ -530,15 +535,16 @@ export function TradingChart({
       }
 
       const closes = data.map((candle) => candle.close);
-      if (studies.sma && s.sma) s.sma.setData(linePoints(data, sma(closes, 20)));
-      if (studies.ema && s.ema) s.ema.setData(linePoints(data, ema(closes, 50)));
-      if (studies.bollinger && s.bollinger.length) {
+      const st = studiesRef.current;
+      if (st.sma && s.sma) s.sma.setData(linePoints(data, sma(closes, 20)));
+      if (st.ema && s.ema) s.ema.setData(linePoints(data, ema(closes, 50)));
+      if (st.bollinger && s.bollinger.length) {
         const bands = bollinger(closes, 20, 2);
         if (s.bollinger[0]) s.bollinger[0].setData(linePoints(data, bands.upper));
         if (s.bollinger[1]) s.bollinger[1].setData(linePoints(data, bands.mid));
         if (s.bollinger[2]) s.bollinger[2].setData(linePoints(data, bands.lower));
       }
-      if (studies.volume && s.volume) {
+      if (st.volume && s.volume) {
         s.volume.setData(
           data.flatMap((candle) => {
             const seconds = toUnixSeconds(candle.time);
@@ -547,10 +553,10 @@ export function TradingChart({
           }),
         );
       }
-      if (studies.rsi && s.rsi) {
+      if (st.rsi && s.rsi) {
         s.rsi.setData(linePoints(data, rsi(closes, 14)));
       }
-      if (studies.macd && s.macd) {
+      if (st.macd && s.macd) {
         const values = macd(closes);
         s.macd.hist.setData(
           linePoints(data, values.hist).map((point) => ({
@@ -588,7 +594,7 @@ export function TradingChart({
         hasFittedRef.current = true;
       }
     },
-    [chartKind, studies, precision],
+    [chartKind, precision],
   );
 
   // ------- chart -------
@@ -602,7 +608,7 @@ export function TradingChart({
     chartRef.current = null;
     drawingManagerRef.current?.destroy();
     drawingManagerRef.current = null;
-    seriesRef.current = { chart: null, main: null, sma: null, ema: null, bollinger: [], volume: null, rsi: null, macd: null, byTime: new Map() };
+    seriesRef.current = { chart: null, main: null, sma: null, ema: null, bollinger: [], volume: null, volumePane: null, rsi: null, rsiPane: null, macd: null, macdPane: null, byTime: new Map() };
     hasFittedRef.current = false;
     liveBarRef.current = null;
     viewKeyRef.current = `veytrix.chart-view.v1.${symbol}.${timeframe}`;
@@ -710,9 +716,12 @@ export function TradingChart({
       }
     }
 
+    const initStudies = studiesRef.current;
     let volumeSeries: ISeriesApi<SeriesType> | null = null;
-    if (studies.volume) {
+    let volumePane: any = null;
+    if (initStudies.volume) {
       const pane = chart.addPane();
+      volumePane = pane;
       pane.setStretchFactor(0.18);
       volumeSeries = pane.addSeries(HistogramSeries, {
         priceFormat: { type: "volume" },
@@ -722,8 +731,10 @@ export function TradingChart({
     }
 
     let rsiSeries: ISeriesApi<SeriesType> | null = null;
-    if (studies.rsi) {
+    let rsiPane: any = null;
+    if (initStudies.rsi) {
       const pane = chart.addPane();
+      rsiPane = pane;
       pane.setStretchFactor(0.2);
       rsiSeries = pane.addSeries(LineSeries, {
         color: "#7e57c2",
@@ -745,8 +756,10 @@ export function TradingChart({
     }
 
     let macdObj: SeriesRefs["macd"] = null;
-    if (studies.macd) {
+    let macdPane: any = null;
+    if (initStudies.macd) {
       const pane = chart.addPane();
+      macdPane = pane;
       pane.setStretchFactor(0.22);
       const hist = pane.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
       const macdLine = pane.addSeries(LineSeries, { color: "#2962ff", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
@@ -761,8 +774,11 @@ export function TradingChart({
       ema: emaSeries,
       bollinger: bollingerSeries,
       volume: volumeSeries,
+      volumePane,
       rsi: rsiSeries,
+      rsiPane,
       macd: macdObj,
+      macdPane,
       byTime: new Map(),
     };
 
@@ -883,7 +899,7 @@ export function TradingChart({
       drawingManagerRef.current = null;
       chart.remove();
       chartRef.current = null;
-      seriesRef.current = { chart: null, main: null, sma: null, ema: null, bollinger: [], volume: null, rsi: null, macd: null, byTime: new Map() };
+      seriesRef.current = { chart: null, main: null, sma: null, ema: null, bollinger: [], volume: null, volumePane: null, rsi: null, rsiPane: null, macd: null, macdPane: null, byTime: new Map() };
     };
   }, [
     applyData,
@@ -892,11 +908,112 @@ export function TradingChart({
     preferences.bullishColor,
     preferences.bearishColor,
     preferences.chartBackground,
-    studies,
     theme,
     timeframe,
     symbol,
   ]);
+
+  // Add/remove indicator series when the user toggles them, without rebuilding the chart.
+  useEffect(() => {
+    const chart = chartRef.current;
+    const s = seriesRef.current;
+    if (!chart) return;
+    const st = studies;
+    // SMA
+    if (st.sma && !s.sma) {
+      s.sma = chart.addSeries(LineSeries, { color: "#2962ff", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+    } else if (!st.sma && s.sma) {
+      chart.removeSeries(s.sma);
+      s.sma = null;
+    }
+    // EMA
+    if (st.ema && !s.ema) {
+      s.ema = chart.addSeries(LineSeries, { color: "#ff9800", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+    } else if (!st.ema && s.ema) {
+      chart.removeSeries(s.ema);
+      s.ema = null;
+    }
+    // Bollinger
+    if (st.bollinger && (!s.bollinger || s.bollinger.length === 0)) {
+      const series: ISeriesApi<SeriesType>[] = [];
+      for (const color of ["#9c27b0", "#9c27b0", "#9c27b0"]) {
+        series.push(chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false }));
+      }
+      s.bollinger = series;
+    } else if (!st.bollinger && s.bollinger && s.bollinger.length) {
+      s.bollinger.forEach((series) => chart.removeSeries(series));
+      s.bollinger = [];
+    }
+    // Volume
+    if (st.volume && !s.volume) {
+      const pane = chart.addPane();
+      s.volumePane = pane;
+      pane.setStretchFactor(0.18);
+      s.volume = pane.addSeries(HistogramSeries, {
+        priceFormat: { type: "volume" },
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+    } else if (!st.volume && s.volume) {
+      chart.removeSeries(s.volume);
+      s.volume = null;
+      if (s.volumePane) {
+        try { chart.removePane(chart.panes().indexOf(s.volumePane)); } catch { /* ignore */ }
+        s.volumePane = null;
+      }
+    }
+    // RSI
+    if (st.rsi && !s.rsi) {
+      const pane = chart.addPane();
+      s.rsiPane = pane;
+      pane.setStretchFactor(0.2);
+      const rsiSeries = pane.addSeries(LineSeries, {
+        color: "#7e57c2",
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: true,
+        priceFormat: { type: "price", precision: 2, minMove: 0.01 },
+      });
+      for (const level of [70, 30]) {
+        rsiSeries.createPriceLine({
+          price: level,
+          color: "rgba(120, 123, 134, 0.6)",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: String(level),
+        });
+      }
+      s.rsi = rsiSeries;
+    } else if (!st.rsi && s.rsi) {
+      chart.removeSeries(s.rsi);
+      s.rsi = null;
+      if (s.rsiPane) {
+        try { chart.removePane(chart.panes().indexOf(s.rsiPane)); } catch { /* ignore */ }
+        s.rsiPane = null;
+      }
+    }
+    // MACD
+    if (st.macd && !s.macd) {
+      const pane = chart.addPane();
+      s.macdPane = pane;
+      pane.setStretchFactor(0.22);
+      const hist = pane.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
+      const macdLine = pane.addSeries(LineSeries, { color: "#2962ff", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+      const signalLine = pane.addSeries(LineSeries, { color: "#ff9800", lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+      s.macd = { hist, line: macdLine, signal: signalLine };
+    } else if (!st.macd && s.macd) {
+      chart.removeSeries(s.macd.hist);
+      chart.removeSeries(s.macd.line);
+      chart.removeSeries(s.macd.signal);
+      s.macd = null;
+      if (s.macdPane) {
+        try { chart.removePane(chart.panes().indexOf(s.macdPane)); } catch { /* ignore */ }
+        s.macdPane = null;
+      }
+    }
+    applyData(candlesRef.current);
+  }, [studies]);
 
   useEffect(() => {
     try { window.localStorage.setItem("veytrix.studies.v1", JSON.stringify(studies)); } catch { /* ignore */ }
