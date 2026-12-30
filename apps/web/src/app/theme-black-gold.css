@@ -814,13 +814,16 @@ body {
   top: 72px;
   right: 18px;
   z-index: 12000;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
   width: min(340px, calc(100vw - 24px));
+  height: 0;
   pointer-events: none;
+  overflow: visible;
 }
 .notif-toast {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
   pointer-events: auto;
   display: flex;
   flex-direction: column;
@@ -831,7 +834,17 @@ body {
   border-radius: 12px;
   background: var(--surface);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4);
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+.notif-toast-enter {
+  opacity: 1;
+  transform: translateY(0);
   animation: notif-drop 0.22s ease-out;
+}
+.notif-toast-leaving {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
 }
 .notif-toast-tp { border-left-color: #3dba8a; }
 .notif-toast-sl { border-left-color: var(--danger); }

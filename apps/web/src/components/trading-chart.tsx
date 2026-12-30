@@ -335,6 +335,7 @@ export function TradingChart({
   const [menuOpen, setMenuOpen] = useState<
     "indicators" | "style" | "interval" | "draw" | null
   >(null);
+  const [drawToolbarOpen, setDrawToolbarOpen] = useState(false);
   const [pickerSearch, setPickerSearch] = useState("");
   const [drawSearch, setDrawSearch] = useState("");
   const [activeTool, setActiveTool] = useState<DrawingKind | null>(null);
@@ -1201,7 +1202,8 @@ export function TradingChart({
     if (!showSetupDrawings || !setupSignal || !setupLevels) return;
     const { entry, initialSl, tp3, isLong } = setupLevels;
     if (typeof entry !== "number" || typeof initialSl !== "number" || typeof tp3 !== "number") return;
-    const last = candles[candles.length - 1];
+    const candleList = candlesRef.current;
+    const last = candleList[candleList.length - 1];
     const lastTime = last ? toUnixSeconds(last.time) : null;
     if (lastTime === null) return;
     const step = (timeframeMinutes[timeframe] ?? 15) * 60;
@@ -1210,7 +1212,7 @@ export function TradingChart({
     const createdMs = Date.parse(setupSignal.createdAt);
     if (Number.isFinite(createdMs)) {
       const createdSec = Math.floor(createdMs / 1000);
-      const anchor = [...candles]
+      const anchor = [...candleList]
         .reverse()
         .find((c) => (toUnixSeconds(c.time) ?? Number.POSITIVE_INFINITY) <= createdSec + step);
       const anchorSec = anchor ? toUnixSeconds(anchor.time) : null;
@@ -1235,7 +1237,7 @@ export function TradingChart({
       } as any);
       if (typeof id === "string") setupDrawingIdsRef.current.push(id);
     } catch { /* ignore */ }
-  }, [setupSignal, setupLevels, showSetupDrawings, candles, timeframe]);
+  }, [setupSignal, setupLevels, showSetupDrawings, timeframe, symbol]);
 
   useEffect(() => {
     const sync = () => setFullScreen(document.fullscreenElement === panelRef.current);
@@ -1801,6 +1803,18 @@ export function TradingChart({
         ) : null}
 
         {!selectedDrawing ? (
+        <>
+        <button
+          type="button"
+          className="tv-draw-toggle"
+          onClick={() => setDrawToolbarOpen((v) => !v)}
+          aria-expanded={drawToolbarOpen}
+          aria-label="Toggle drawing tools"
+          title="Drawing tools"
+        >
+          ✏
+        </button>
+        {drawToolbarOpen ? (
         <div className="tv-draw-float" role="toolbar" aria-label="Quick drawing tools">
           <button
             type="button"
@@ -1897,6 +1911,8 @@ export function TradingChart({
             ✕
           </button>
         </div>
+        ) : null}
+        </>
         ) : null}
 
         {selectedDrawing ? (

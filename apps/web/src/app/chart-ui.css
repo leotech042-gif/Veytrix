@@ -1146,6 +1146,41 @@
 .tv-price-box-countdown b { color: var(--accent); }
 
 /* Floating quick drawing toolbar over the chart */
+.tv-draw-toggle {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 25;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+}
+.tv-draw-toggle:hover { background: var(--bg-elevated); }
+.chart-back-arrow {
+  position: fixed;
+  top: 62px;
+  left: 12px;
+  z-index: 12001;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+}
+.chart-back-arrow:hover { background: var(--bg-elevated); }
 .tv-draw-float {
   position: absolute;
   top: 10px;

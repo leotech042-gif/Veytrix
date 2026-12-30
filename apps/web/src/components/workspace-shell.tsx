@@ -264,32 +264,41 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           </main>
         </div>
 
-        <div className="mobile-nav-dock">
-          <Link href="/terminal" className="mobile-home-return" aria-label="Return to Veytrix home" title="Home">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {!onChart ? (
+          <div className="mobile-nav-dock">
+            <Link href="/terminal" className="mobile-home-return" aria-label="Return to Veytrix home" title="Home">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M19 12H5M12 19l-7-7 7-7" />
+              </svg>
+            </Link>
+            <nav className="mobile-bottom-nav mt5-nav" aria-label="Primary">
+            {bottomNav.map((item) => {
+              const active = pathname.startsWith(item.href);
+              const isChart = item.href === "/charts";
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`mobile-bottom-item${active ? " active" : ""}${isChart ? " mt5-center" : ""}`}
+                  aria-current={active ? "page" : undefined}
+                >
+                  <span className="mt5-ico">
+                    <NavIcon name={item.icon} active={active} />
+                  </span>
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+            </nav>
+          </div>
+        ) : (
+          <Link href="/markets" className="chart-back-arrow" aria-label="Back to Market Watchlist">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M19 12H5M12 19l-7-7 7-7" />
             </svg>
+            <span>Markets</span>
           </Link>
-          <nav className="mobile-bottom-nav mt5-nav" aria-label="Primary">
-          {bottomNav.map((item) => {
-            const active = pathname.startsWith(item.href);
-            const isChart = item.href === "/charts";
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`mobile-bottom-item${active ? " active" : ""}${isChart ? " mt5-center" : ""}`}
-                aria-current={active ? "page" : undefined}
-              >
-                <span className="mt5-ico">
-                  <NavIcon name={item.icon} active={active} />
-                </span>
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-          </nav>
-        </div>
+        )}
       </div>
     </div>
   );

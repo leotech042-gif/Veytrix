@@ -134,7 +134,9 @@ function isAlertKind(v: string): v is AlertKind {
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const { favorites } = useMarketFavorites();
   const [items, setItems] = useState<AppNotification[]>([]);
-  const [toasts, setToasts] = useState<AppNotification[]>([]);
+  const [toast, setToast] = useState<AppNotification | null>(null);
+  const [leavingToast, setLeavingToast] = useState<AppNotification | null>(null);
+  const toastTimerRef = useRef<number | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [live, setLive] = useState(false);
@@ -159,6 +161,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }
   }, [items, hydrated]);
 
+  // Keep only one floating alert on screen. A new alert takes the same slot,
+  // while the old one fades out. The records stay in the notification centre.
   const pushOne = useCallback((n: AppNotification) => {
     if (seenRef.current.has(n.id)) return;
     seenRef.current.add(n.id);
@@ -167,15 +171,39 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       if (prev.some((p) => p.id === n.id)) return prev;
       return [n, ...prev].slice(0, 80);
     });
-    // Drop a live alert card on screen so a TP hit is seen at once.
-    setToasts((prev) => [...prev.filter((t) => t.id !== n.id), n].slice(-4));
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== n.id));
+    setToast((current) => {
+      if (current && current.id !== n.id) setLeavingToast(current);
+      return n;
+    });
+    if (toastTimerRef.current !== undefined) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((current) => {
+        if (current) setLeavingToast(current);
+        return null;
+      });
     }, 15_000);
   }, []);
 
+  // Clear the outgoing card after its fade-out transition.
+  useEffect(() => {
+    if (!leavingToast) return;
+    const timer = window.setTimeout(() => setLeavingToast(null), 380);
+    return () => window.clearTimeout(timer);
+  }, [leavingToast]);
+
+  useEffect(() => () => {
+    if (toastTimerRef.current !== undefined) window.clearTimeout(toastTimerRef.current);
+  }, []);
+
   const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    if (toastTimerRef.current !== undefined) window.clearTimeout(toastTimerRef.current);
+    setToast((current) => {
+      if (current?.id === id) {
+        setLeavingToast(current);
+        return null;
+      }
+      return current;
+    });
   }, []);
 
   const push = useCallback(
@@ -446,32 +474,46 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     <NotificationsContext.Provider value={value}>
       {children}
       <div className="notif-toasts" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={`notif-toast notif-toast-${t.kind}`} role="status">
+        {leavingToast && leavingToast.id !== toast?.id ? (
+          <div
+            key={`out-${leavingToast.id}`}
+            className={`notif-toast notif-toast-leaving notif-toast-${leavingToast.kind}`}
+            role="status"
+            aria-hidden="true"
+          >
             <div className="notif-toast-head">
-              <span className={`notif-kind notif-kind-${t.kind}`}>{kindLabel(t.kind)}</span>
+              <span className={`notif-kind notif-kind-${leavingToast.kind}`}>{kindLabel(leavingToast.kind)}</span>
+            </div>
+            <strong>{leavingToast.title}</strong>
+            <span className="notif-toast-body">{leavingToast.body}</span>
+          </div>
+        ) : null}
+        {toast ? (
+          <div key={toast.id} className={`notif-toast notif-toast-enter notif-toast-${toast.kind}`} role="status">
+            <div className="notif-toast-head">
+              <span className={`notif-kind notif-kind-${toast.kind}`}>{kindLabel(toast.kind)}</span>
               <button
                 type="button"
                 className="notif-toast-x"
                 aria-label="Dismiss alert"
-                onClick={() => dismissToast(t.id)}
+                onClick={() => dismissToast(toast.id)}
               >
                 ×
               </button>
             </div>
-            <strong>{t.title}</strong>
-            <span className="notif-toast-body">{t.body}</span>
-            {t.href ? (
+            <strong>{toast.title}</strong>
+            <span className="notif-toast-body">{toast.body}</span>
+            {toast.href ? (
               <Link
-                href={t.href}
+                href={toast.href}
                 className="notif-toast-link"
-                onClick={() => dismissToast(t.id)}
+                onClick={() => dismissToast(toast.id)}
               >
                 Open chart →
               </Link>
             ) : null}
           </div>
-        ))}
+        ) : null}
       </div>
     </NotificationsContext.Provider>
   );
