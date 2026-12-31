@@ -481,7 +481,12 @@ body {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    padding: 6px 8px 8px !important;
+    padding: 0 !important;
+  }
+
+  .vx-shell .main-area.is-chart > .trading-chart-panel.tv-chart {
+    border: 0;
+    border-radius: 0;
   }
 
   .vx-shell .main-area.is-chart > .trading-chart-panel {

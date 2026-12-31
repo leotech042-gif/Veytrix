@@ -743,20 +743,19 @@
   .tv-mobile-bar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    gap: 2px;
     order: 2;
     flex: 0 0 auto;
     min-width: 0;
-    padding: 6px 10px;
-    padding-bottom: max(6px, env(safe-area-inset-bottom));
+    padding: 4px 10px;
+    padding-bottom: max(4px, env(safe-area-inset-bottom));
     border-top: 1px solid var(--border-subtle);
     background: var(--bg-elevated);
   }
   .tv-mobile-pill {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 2px;
     flex: 1 1 auto;
     min-width: 0;
   }
@@ -764,14 +763,14 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    height: 38px;
-    padding: 0 4px;
+    height: 48px;
+    padding: 0 6px 0 2px;
     border: 0;
-    border-radius: 9px;
+    border-radius: 8px;
     background: transparent;
     color: var(--text);
-    font-size: 15px;
-    font-weight: 800;
+    font-size: 19px;
+    font-weight: 600;
     letter-spacing: .01em;
     white-space: nowrap;
     cursor: pointer;
@@ -780,53 +779,68 @@
   .tv-mobile-sep {
     flex: 0 0 1px;
     width: 1px;
-    height: 22px;
-    margin: 0 4px;
+    height: 24px;
+    margin: 0 10px;
     background: var(--border);
   }
   .tv-mobile-tool {
-    width: 38px;
-    height: 38px;
-    font-size: 17px;
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 48px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
   }
   .tv-mobile-back {
     display: grid;
     place-items: center;
-    flex: 0 0 38px;
-    width: 38px;
-    height: 38px;
-    border: 1px solid var(--border-subtle);
-    border-radius: 10px;
-    background: var(--surface);
+    flex: 0 0 46px;
+    width: 46px;
+    height: 48px;
+    margin-left: auto;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
     color: var(--text);
     text-decoration: none;
   }
-  .tv-mobile-back:hover { background: var(--bg-elevated); }
+  .tv-mobile-back:hover { background: var(--surface); }
   .tv-mobile-tf {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 38px;
-    padding: 0 4px;
+    height: 48px;
+    padding: 0 6px;
     border: 0;
-    border-radius: 9px;
+    border-radius: 8px;
     background: transparent;
     color: var(--text);
-    font-size: 15px;
-    font-weight: 650;
+    font-size: 18px;
+    font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
   }
-  .tv-mobile-tool {
-    display: grid;
-    place-items: center;
-    border: 0;
-    border-radius: 9px;
-    background: transparent;
-    color: var(--text);
-    cursor: pointer;
-  }
   .chart-back-arrow { display: none; }
+
+  /* Drawing tools open as a floating row at the top of the chart. */
+  .tv-draw-float {
+    display: flex;
+    top: 10px;
+    max-width: calc(100% - 16px);
+    gap: 0;
+    padding: 4px 5px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--bg-elevated) 95%, transparent);
+  }
+  .tv-draw-float button {
+    width: 30px;
+    height: 30px;
+    font-size: 14px;
+  }
+  .tv-draw-float-sep { margin: 0 2px; }
   .tv-mobile-tool.active {
     background: color-mix(in srgb, var(--accent) 16%, transparent);
     color: var(--accent);
@@ -836,8 +850,7 @@
   .tv-canvas { bottom: 0; }
   .tv-legend { left: 46px; top: 8px; max-width: calc(100% - 60px); }
   .tv-watermark { bottom: 12px; }
-  .tv-draw-toggle,
-  .tv-draw-float { display: none !important; }
+  .tv-draw-toggle { display: none !important; }
   .tv-menu {
     position: fixed;
     left: 8px;
@@ -1438,4 +1451,23 @@
 /* Phone: the back button lives inside the chart control bar. */
 @media (max-width: 899px) {
   .vx-shell .chart-back-arrow { display: none; }
+  .tv-draw-float {
+    position: fixed;
+    top: 60px;
+    left: 50%;
+    z-index: 60;
+    gap: 0;
+    padding: 4px 5px;
+    border-radius: 12px;
+  }
+  .tv-mobile-tool.active {
+    background: transparent;
+    color: var(--accent);
+  }
+  .tv-draw-float button {
+    width: 30px;
+    height: 30px;
+    font-size: 14px;
+  }
+  .tv-draw-float-sep { margin: 0 2px; }
 }

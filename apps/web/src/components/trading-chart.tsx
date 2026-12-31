@@ -2284,7 +2284,10 @@ export function TradingChart({
             <button
               type="button"
               className="tv-mobile-symbol"
-              onClick={() => setPickerOpen((open) => !open)}
+              onClick={() => {
+                setDrawToolbarOpen(false);
+                setPickerOpen((open) => !open);
+              }}
               aria-expanded={pickerOpen}
               aria-label="Change symbol"
             >
@@ -2357,9 +2360,10 @@ export function TradingChart({
           <button
             type="button"
             className="tv-mobile-tf"
-            onClick={() =>
-              setMenuOpen((current) => (current === "interval" ? null : "interval"))
-            }
+            onClick={() => {
+              setDrawToolbarOpen(false);
+              setMenuOpen((current) => (current === "interval" ? null : "interval"));
+            }}
             aria-label="Change timeframe"
           >
             {intervalLabel}
@@ -2368,12 +2372,19 @@ export function TradingChart({
           <span className="tv-mobile-sep" aria-hidden="true" />
           <button
             type="button"
-            className={"tv-mobile-tool" + (menuOpen === "draw" ? " active" : "")}
-            onClick={() => setMenuOpen((current) => (current === "draw" ? null : "draw"))}
+            className={"tv-mobile-tool" + (drawToolbarOpen ? " active" : "")}
+            onClick={() => {
+              setMenuOpen(null);
+              setDrawToolbarOpen((open) => !open);
+            }}
             aria-label="Drawing tools"
+            aria-expanded={drawToolbarOpen}
             title="Drawing tools"
           >
-            ✏
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 20l1-5L16.5 3.5a2.1 2.1 0 013 3L8 18l-4 2z" />
+              <path d="M14.5 5.5l3 3" />
+            </svg>
           </button>
         </div>
         {backHref ? (
