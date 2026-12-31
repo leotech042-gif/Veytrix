@@ -44,6 +44,13 @@ const timeframes: { value: ChartTimeframe; label: string }[] = [
   { value: "W1", label: "1W" },
 ];
 
+const TF_GROUPS: { name: string; items: ChartTimeframe[] }[] = [
+  { name: "MINUTES", items: ["M1", "M3", "M5", "M15", "M30"] },
+  { name: "HOURS", items: ["H1", "H4"] },
+  { name: "DAYS", items: ["D1"] },
+  { name: "WEEKS", items: ["W1"] },
+];
+
 const intraday: ChartTimeframe[] = ["M1", "M3", "M5", "M15", "M30", "H1", "H4"];
 const timeframeMinutes: Record<string, number> = {
   M1: 1, M3: 3, M5: 5, M15: 15, M30: 30, H1: 60, H4: 240, D1: 1440, W1: 10080,
@@ -279,6 +286,7 @@ export function TradingChart({
   const liveBarRef = useRef<{ time: number; open: number; high: number; low: number; close: number } | null>(null);
   const viewKeyRef = useRef("");
   const axisTagRef = useRef<HTMLDivElement>(null);
+  const paletteRef = useRef({ theme: "dark" as "light" | "dark", background: "#131722", bullish: "#26a69a", bearish: "#ef5350" });
 
   const hydrated = useHydrated();
   const { preferences, updatePreferences } = usePreferences();
@@ -299,17 +307,30 @@ export function TradingChart({
   }, [showSetupDrawings]);
   const setupLinesRef = useRef<any[]>([]);
   const { push: pushNotification } = useNotifications();
-  const [timeframe, setTimeframe] = useState<ChartTimeframe>(() =>
-    intraday.concat("D1", "W1").includes(preferences.defaultTimeframe)
+  const [timeframe, setTimeframe] = useState<ChartTimeframe>(() => {
+    const valid: string[] = intraday.concat("D1", "W1");
+    try {
+      const stored = window.localStorage.getItem("veytrix.chart-timeframe.v1");
+      if (stored && valid.includes(stored)) return stored as ChartTimeframe;
+    } catch { /* ignore */ }
+    return valid.includes(preferences.defaultTimeframe)
       ? preferences.defaultTimeframe
-      : "H1",
-  );
+      : "H1";
+  });
+  paletteRef.current = {
+    theme,
+    background: preferences.chartBackground,
+    bullish: preferences.bullishColor,
+    bearish: preferences.bearishColor,
+  };
   const appliedPrefsRef = useRef(false);
   useEffect(() => {
     if (!hydrated || appliedPrefsRef.current) return;
     appliedPrefsRef.current = true;
+    let hasStoredTimeframe = false;
+    try { hasStoredTimeframe = Boolean(window.localStorage.getItem("veytrix.chart-timeframe.v1")); } catch { /* ignore */ }
     const savedTimeframe = preferences.defaultTimeframe;
-    if (savedTimeframe && intraday.concat("D1", "W1").includes(savedTimeframe)) {
+    if (!hasStoredTimeframe && savedTimeframe && intraday.concat("D1", "W1").includes(savedTimeframe)) {
       changeTimeframe(savedTimeframe);
     }
     if (!controlledSymbol && !initialInstrument && preferences.defaultInstrument) {
@@ -341,8 +362,9 @@ export function TradingChart({
   const [hoverLegend, setHoverLegend] = useState<Legend>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState<
-    "indicators" | "style" | "interval" | "draw" | null
+    "indicators" | "style" | "interval" | "draw" | "settings" | null
   >(null);
+  const [drawTab, setDrawTab] = useState<string>("All");
   const [drawToolbarOpen, setDrawToolbarOpen] = useState(false);
   const [pickerSearch, setPickerSearch] = useState("");
   const [drawSearch, setDrawSearch] = useState("");
@@ -401,6 +423,16 @@ export function TradingChart({
   const [editFillColor, setEditFillColor] = useState("#2962ff");
   const [editTransparency, setEditTransparency] = useState(80);
   const [editLocked, setEditLocked] = useState(false);
+  const [editText, setEditText] = useState("");
+  const [editFontSize, setEditFontSize] = useState(12);
+  const [editBold, setEditBold] = useState(false);
+  const [editItalic, setEditItalic] = useState(false);
+  const [editExtendLeft, setEditExtendLeft] = useState(false);
+  const [editExtendRight, setEditExtendRight] = useState(false);
+  const [editMiddlePoint, setEditMiddlePoint] = useState(false);
+  const [editStats, setEditStats] = useState(false);
+  const [editPriceLabels, setEditPriceLabels] = useState(false);
+  const [editShowTime, setEditShowTime] = useState(false);
   const [drawMoreOpen, setDrawMoreOpen] = useState(false);
 
   // Fetch the setup identified by the route (View Chart) so its levels can be drawn.
@@ -465,6 +497,7 @@ export function TradingChart({
 
   const changeTimeframe = (next: ChartTimeframe) => {
     setTimeframe(next);
+    try { window.localStorage.setItem("veytrix.chart-timeframe.v1", next); } catch { /* ignore */ }
     updatePreferences({ defaultTimeframe: next });
   };
 
@@ -616,13 +649,14 @@ export function TradingChart({
     liveBarRef.current = null;
     viewKeyRef.current = `veytrix.chart-view.v1.${symbol}.${timeframe}`;
 
-    const light = theme === "light";
-    const background = light ? "#ffffff" : preferences.chartBackground;
+    const palette = paletteRef.current;
+    const light = palette.theme === "light";
+    const background = light ? "#ffffff" : palette.background;
     const textColor = light ? "#131722" : "#d1d4dc";
     const gridColor = light ? "#e0e3eb" : "#1e222d";
     const borderColor = light ? "#e0e3eb" : "#2a2e39";
-    const upColor = preferences.bullishColor;
-    const downColor = preferences.bearishColor;
+    const upColor = palette.bullish;
+    const downColor = palette.bearish;
 
     const chart = createChart(container, {
       autoSize: true,
@@ -852,6 +886,16 @@ export function TradingChart({
             setEditFill(Boolean(d.style.fillBackground));
             setEditFillColor(d.style.backgroundColor ?? d.style.color ?? "#2962ff");
             setEditTransparency(d.style.transparency ?? 80);
+            setEditText(d.text ?? d.style.text ?? "");
+            setEditFontSize(d.style.fontSize ?? 12);
+            setEditBold(Boolean(d.style.bold));
+            setEditItalic(Boolean(d.style.italic));
+            setEditExtendLeft(Boolean(d.style.extendLeft));
+            setEditExtendRight(Boolean(d.style.extendRight));
+            setEditMiddlePoint(Boolean(d.style.showMiddlePoint));
+            setEditStats(Boolean(d.style.showStats));
+            setEditPriceLabels(Boolean(d.style.showPriceLabels));
+            setEditShowTime(Boolean(d.style.showTime));
           }
         } else {
           setSelectedDrawing(null);
@@ -908,13 +952,46 @@ export function TradingChart({
     applyData,
     chartKind,
     precision,
-    preferences.bullishColor,
-    preferences.bearishColor,
-    preferences.chartBackground,
-    theme,
     timeframe,
     symbol,
   ]);
+
+  // Apply theme / palette / style changes in place, without rebuilding the chart.
+  useEffect(() => {
+    const chart = chartRef.current;
+    const main = seriesRef.current.main;
+    if (!chart) return;
+    const light = theme === "light";
+    const borderColor = light ? "#e0e3eb" : "#2a2e39";
+    try {
+      chart.applyOptions({
+        layout: {
+          background: { type: ColorType.Solid, color: light ? "#ffffff" : preferences.chartBackground },
+          textColor: light ? "#131722" : "#d1d4dc",
+        },
+        grid: {
+          vertLines: { color: light ? "#e0e3eb" : "#1e222d" },
+          horzLines: { color: light ? "#e0e3eb" : "#1e222d" },
+        },
+        rightPriceScale: { borderColor },
+        timeScale: { borderColor },
+      });
+      if (main) {
+        if (chartKind === "candles") {
+          main.applyOptions({
+            upColor: preferences.bullishColor,
+            downColor: preferences.bearishColor,
+            wickUpColor: preferences.bullishColor,
+            wickDownColor: preferences.bearishColor,
+          } as any);
+        } else if (chartKind === "area") {
+          main.applyOptions({ lineColor: preferences.bullishColor } as any);
+        } else {
+          main.applyOptions({ color: preferences.bullishColor } as any);
+        }
+      }
+    } catch { /* ignore */ }
+  }, [theme, preferences.chartBackground, preferences.bullishColor, preferences.bearishColor, chartKind]);
 
   // Add/remove indicator series when the user toggles them, without rebuilding the chart.
   useEffect(() => {
@@ -1268,7 +1345,7 @@ export function TradingChart({
             ? "SL · TP1 locked"
             : "SL · TP2 locked";
     const levels: { price: number | undefined; color: string; title: string; solid: boolean }[] = [
-      { price: entry, color: "#2962ff", title: `${side} · Entry`, solid: false },
+      { price: entry, color: "#2962ff", title: `${side} · ${setupSignal.entryStatus === "pending" ? "Limit entry" : "Entry"}`, solid: false },
       { price: effectiveStop, color: "#e85d6a", title: stopTitle, solid: true },
       {
         price: setupLevels.tp1,
@@ -1327,18 +1404,26 @@ export function TradingChart({
     const lastTime = last ? toUnixSeconds(last.time) : null;
     if (lastTime === null) return;
     const step = (timeframeMinutes[timeframe] ?? 15) * 60;
-    // Start the box where the setup was issued (or a few bars back) and run it to now.
+    // Limit / pending setups sit on the current candle and extend into the future.
+    // Ready (market) setups start where the setup was issued and run to now.
+    const isPending = setupSignal.entryStatus === "pending";
     let anchorTime = lastTime - step * 8;
-    const createdMs = Date.parse(setupSignal.createdAt);
-    if (Number.isFinite(createdMs)) {
-      const createdSec = Math.floor(createdMs / 1000);
-      const anchor = [...candleList]
-        .reverse()
-        .find((c) => (toUnixSeconds(c.time) ?? Number.POSITIVE_INFINITY) <= createdSec + step);
-      const anchorSec = anchor ? toUnixSeconds(anchor.time) : null;
-      if (anchorSec !== null && anchorSec < lastTime) anchorTime = anchorSec;
+    let endTime = lastTime + step;
+    if (isPending) {
+      anchorTime = lastTime;
+      endTime = lastTime + step * 6;
+    } else {
+      const createdMs = Date.parse(setupSignal.createdAt);
+      if (Number.isFinite(createdMs)) {
+        const createdSec = Math.floor(createdMs / 1000);
+        const anchor = [...candleList]
+          .reverse()
+          .find((c) => (toUnixSeconds(c.time) ?? Number.POSITIVE_INFINITY) <= createdSec + step);
+        const anchorSec = anchor ? toUnixSeconds(anchor.time) : null;
+        if (anchorSec !== null && anchorSec < lastTime) anchorTime = anchorSec;
+      }
+      endTime = Math.max(lastTime + step, anchorTime + step * 4);
     }
-    const endTime = Math.max(lastTime + step, anchorTime + step * 4);
     const kind = isLong ? "long-position" : "short-position";
     try {
       const id = mgr.add({
@@ -1497,18 +1582,17 @@ export function TradingChart({
   const intervalLabel =
     timeframes.find((item) => item.value === timeframe)?.label ?? timeframe;
 
-  // group draw tools for menu
-  const groupedDrawTools = useMemo(() => {
-    if (drawSearch.trim()) return null;
-    const groups = DRAWING_GROUPS.map((g) => ({
-      ...g,
-      tools: DRAWING_TOOLS.filter((t) => t.group === g.name),
-    })).filter((g) => g.tools.length > 0);
-    const groupedKinds = new Set(DRAWING_GROUPS.flatMap((g) => g.kinds));
-    const otherTools = DRAWING_TOOLS.filter((t) => !groupedKinds.has(t.kind));
-    if (otherTools.length) groups.push({ name: "Other", icon: "•", kinds: [], tools: otherTools });
-    return groups;
-  }, [drawSearch]);
+  const drawTabs = useMemo(() => {
+    const names = DRAWING_GROUPS.map((g) => g.name);
+    if (DRAWING_TOOLS.some((t) => !names.includes(t.group))) names.push("Other");
+    return ["All", "Favourites", ...names];
+  }, []);
+  const activeDrawTools = useMemo(() => {
+    if (drawSearch.trim()) return filteredDrawTools;
+    if (drawTab === "Favourites") return DRAWING_TOOLS.filter((t) => drawingFavorites.includes(t.kind));
+    if (drawTab === "All") return DRAWING_TOOLS;
+    return DRAWING_TOOLS.filter((t) => t.group === drawTab);
+  }, [drawTab, drawSearch, filteredDrawTools, drawingFavorites]);
 
   return (
     <section
@@ -1517,7 +1601,11 @@ export function TradingChart({
     >
 
       {menuOpen === "indicators" ? (
-        <div className="tv-menu tv-menu-indicators">
+        <div className="tv-menu tv-menu-indicators tv-sheet">
+          <div className="tv-sheet-head">
+            <strong>Indicators</strong>
+            <button type="button" className="tv-sheet-close" onClick={() => setMenuOpen(null)} aria-label="Close indicators">×</button>
+          </div>
           {(
             [
               ["sma", "SMA 20", "Simple moving average"],
@@ -1549,36 +1637,85 @@ export function TradingChart({
       ) : null}
 
       {menuOpen === "interval" ? (
-        <div className="tv-menu tv-menu-interval">
-          {timeframes.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              className={timeframe === item.value ? "selected" : ""}
-              onClick={() => {
-                changeTimeframe(item.value);
-                setMenuOpen(null);
-              }}
-            >
-              {item.label}
-              <span
-                role="button"
-                tabIndex={0}
-                className={"tv-time-star" + (timeframeFavorites.includes(item.value) ? " on" : "")}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  toggleTimeframeFavorite(item.value);
-                }}
-              >
-                {timeframeFavorites.includes(item.value) ? "★" : "☆"}
-              </span>
-            </button>
-          ))}
+        <div className="tv-menu tv-menu-interval tv-sheet">
+          <div className="tv-sheet-head">
+            <strong>Interval</strong>
+            <button type="button" className="tv-sheet-close" onClick={() => setMenuOpen(null)} aria-label="Close intervals">×</button>
+          </div>
+          <div className="tv-tf-scroll">
+            <div className="tv-tf-heading">FAVOURITES</div>
+            <div className="tv-tf-fav-row">
+              {timeframeFavorites.length === 0 ? (
+                <span className="tv-tf-fav-empty">Tap ☆ to pin a timeframe here.</span>
+              ) : (
+                timeframeFavorites.map((tf) => (
+                  <button
+                    key={tf}
+                    type="button"
+                    className={"tv-tf-fav" + (timeframe === tf ? " selected" : "")}
+                    onClick={() => {
+                      changeTimeframe(tf as ChartTimeframe);
+                      setMenuOpen(null);
+                    }}
+                  >
+                    {timeframes.find((item) => item.value === tf)?.label ?? tf}
+                  </button>
+                ))
+              )}
+            </div>
+            {TF_GROUPS.map((group) => (
+              <div key={group.name} className="tv-tf-group">
+                <div className="tv-tf-heading">{group.name}</div>
+                <div className="tv-tf-grid">
+                  {group.items.map((value) => {
+                    const item = timeframes.find((tf) => tf.value === value);
+                    if (!item) return null;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        className={"tv-tf-cell" + (timeframe === value ? " selected" : "")}
+                        onClick={() => {
+                          changeTimeframe(item.value);
+                          setMenuOpen(null);
+                        }}
+                      >
+                        {item.label}
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          className={"tv-time-star" + (timeframeFavorites.includes(item.value) ? " on" : "")}
+                          aria-label={timeframeFavorites.includes(item.value) ? "Remove from favourites" : "Add to favourites"}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            toggleTimeframeFavorite(item.value);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              toggleTimeframeFavorite(item.value);
+                            }
+                          }}
+                        >
+                          {timeframeFavorites.includes(item.value) ? "★" : "☆"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
 
       {menuOpen === "style" ? (
-        <div className="tv-menu tv-menu-style">
+        <div className="tv-menu tv-menu-style tv-sheet">
+          <div className="tv-sheet-head">
+            <strong>Chart style</strong>
+            <button type="button" className="tv-sheet-close" onClick={() => setMenuOpen(null)} aria-label="Close chart style">×</button>
+          </div>
           {(
             [
               ["candles", "Candles"],
@@ -1601,8 +1738,64 @@ export function TradingChart({
         </div>
       ) : null}
 
+      {menuOpen === "settings" ? (
+        <div className="tv-menu tv-menu-settings tv-sheet">
+          <div className="tv-sheet-head">
+            <strong>Chart settings</strong>
+            <button type="button" className="tv-sheet-close" onClick={() => setMenuOpen(null)} aria-label="Close chart settings">×</button>
+          </div>
+          <div className="tv-tf-heading">CHART STYLE</div>
+          <div className="tv-settings-styles">
+            {(
+              [
+                ["candles", "Candles"],
+                ["line", "Line"],
+                ["area", "Area"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={"tv-settings-btn" + (chartKind === value ? " selected" : "")}
+                onClick={() => setChartKind(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="tv-tf-heading">CHART</div>
+          <div className="tv-settings-list">
+            <button
+              type="button"
+              className={"tv-settings-btn" + (showSetupDrawings ? " selected" : "")}
+              onClick={() => setShowSetupDrawings((v) => !v)}
+            >
+              ◎ Setups {showSetupDrawings ? "· On" : "· Off"}
+            </button>
+            <button
+              type="button"
+              className="tv-settings-btn"
+              onClick={() => { resetChartView(); setMenuOpen(null); }}
+            >
+              ↺ Reset chart view
+            </button>
+            <button
+              type="button"
+              className="tv-settings-btn"
+              onClick={() => { toggleFullScreen(); setMenuOpen(null); }}
+            >
+              {fullScreen ? "↙ Exit full screen" : "⛶ Full screen"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {menuOpen === "draw" ? (
-        <div className="tv-menu tv-menu-draw">
+        <div className="tv-menu tv-menu-draw tv-sheet">
+          <div className="tv-sheet-head">
+            <strong>Drawings</strong>
+            <button type="button" className="tv-sheet-close" onClick={() => setMenuOpen(null)} aria-label="Close drawings">×</button>
+          </div>
           <label className="tv-symbol-search">
             <span aria-hidden="true">⌕</span>
             <input
@@ -1610,83 +1803,56 @@ export function TradingChart({
               placeholder="Search drawing tool"
               value={drawSearch}
               onChange={(event) => setDrawSearch(event.target.value)}
-              autoFocus
             />
           </label>
+          <div className="tv-draw-tabs" role="tablist">
+            {drawTabs.map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={drawTab === tab}
+                className={"tv-draw-tab" + (drawTab === tab ? " active" : "")}
+                onClick={() => setDrawTab(tab)}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
           <div className="tv-draw-list">
-            {groupedDrawTools
-              ? groupedDrawTools.map((group) => (
-                  <div key={group.name} className="tv-draw-group">
-                    <button
-                      type="button"
-                      className="tv-draw-group-head"
-                      onClick={() =>
-                        setExpandedGroups((current) => {
-                          const next = new Set(current);
-                          if (next.has(group.name)) next.delete(group.name);
-                          else next.add(group.name);
-                          return next;
-                        })
-                      }
-                    >
-                      <span>{group.icon}</span> {group.name}
-                      <span className="tv-draw-group-count">{group.tools.length}</span>
-                    </button>
-                    {expandedGroups.has(group.name) ? (
-                      <div className="tv-draw-group-tools">
-                        {group.tools.map((tool) => (
-                          <button
-                            key={tool.kind}
-                            type="button"
-                            className={activeTool === tool.kind ? "selected" : ""}
-                            onClick={() => {
-                              drawingManagerRef.current?.setTool(tool.kind);
-                              setActiveTool(tool.kind);
-                              setMenuOpen(null);
-                            }}
-                          >
-                            <span className="tv-draw-tool-icon">{tool.icon}</span>
-                            {tool.label}
-                            <span
-                              role="button"
-                              tabIndex={0}
-                              className={"tv-draw-star" + (drawingFavorites.includes(tool.kind) ? " on" : "")}
-                              aria-label={drawingFavorites.includes(tool.kind) ? "Remove from favourites" : "Add to favourites"}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                toggleDrawingFavorite(tool.kind);
-                              }}
-                            >
-                              {drawingFavorites.includes(tool.kind) ? "★" : "☆"}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                ))
-              : (
-                  <div className="tv-draw-flat">
-                    {filteredDrawTools.map((tool) => (
-                      <button
-                        key={tool.kind}
-                        type="button"
-                        className={activeTool === tool.kind ? "selected" : ""}
-                        onClick={() => {
-                          drawingManagerRef.current?.setTool(tool.kind);
-                          setActiveTool(tool.kind);
-                          setMenuOpen(null);
-                        }}
-                      >
-                        <span className="tv-draw-tool-icon">{tool.icon}</span>
-                        {tool.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-            {filteredDrawTools.length === 0 ? (
+            {activeDrawTools.length === 0 ? (
               <span className="tv-symbol-blank">No tools match.</span>
-            ) : null}
+            ) : (
+              <div className="tv-draw-cards">
+                {activeDrawTools.map((tool) => (
+                  <button
+                    key={tool.kind}
+                    type="button"
+                    className={"tv-tool-card" + (activeTool === tool.kind ? " selected" : "")}
+                    onClick={() => {
+                      drawingManagerRef.current?.setTool(tool.kind);
+                      setActiveTool(tool.kind);
+                      setMenuOpen(null);
+                    }}
+                  >
+                    <span className="tv-draw-tool-icon">{tool.icon}</span>
+                    <span className="tv-tool-card-label">{tool.label}</span>
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      className={"tv-draw-star" + (drawingFavorites.includes(tool.kind) ? " on" : "")}
+                      aria-label={drawingFavorites.includes(tool.kind) ? "Remove from favourites" : "Add to favourites"}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        toggleDrawingFavorite(tool.kind);
+                      }}
+                    >
+                      {drawingFavorites.includes(tool.kind) ? "★" : "☆"}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       ) : null}
@@ -1957,31 +2123,38 @@ export function TradingChart({
               ⋯
             </button>
             {drawMoreOpen ? (
-              <div className="tv-ds-more" role="dialog" aria-label="More drawing settings">
-                <label className="tv-ds-more-row">
-                  <input
-                    type="checkbox"
-                    checked={editFill}
-                    onChange={(e) => {
-                      setEditFill(e.target.checked);
-                      updateSelected({ fillBackground: e.target.checked });
-                    }}
-                  />
-                  Fill background
-                </label>
-                {editFill ? (
-                  <label className="tv-ds-more-row">
-                    Fill color
+              <div className="tv-ds-more" role="dialog" aria-label="Drawing settings">
+                <div className="tv-ds-more-head">
+                  <strong>Drawing settings</strong>
+                  <button type="button" className="tv-sheet-close" onClick={() => setDrawMoreOpen(false)} aria-label="Close drawing settings">×</button>
+                </div>
+                <div className="tv-tf-heading">STYLE</div>
+                <div className="tv-ds-more-row">
+                  <label className="tv-ds-check">
                     <input
-                      type="color"
-                      value={editFillColor}
+                      type="checkbox"
+                      checked={editFill}
                       onChange={(e) => {
-                        setEditFillColor(e.target.value);
-                        updateSelected({ backgroundColor: e.target.value });
+                        setEditFill(e.target.checked);
+                        updateSelected({ fillBackground: e.target.checked });
                       }}
                     />
+                    Fill background
                   </label>
-                ) : null}
+                  {editFill ? (
+                    <label className="tv-ds-check">
+                      Fill colour
+                      <input
+                        type="color"
+                        value={editFillColor}
+                        onChange={(e) => {
+                          setEditFillColor(e.target.value);
+                          updateSelected({ backgroundColor: e.target.value });
+                        }}
+                      />
+                    </label>
+                  ) : null}
+                </div>
                 <label className="tv-ds-more-row">
                   Transparency
                   <input
@@ -1997,6 +2170,52 @@ export function TradingChart({
                   />
                   <span>{editTransparency}</span>
                 </label>
+                <div className="tv-ds-more-row">
+                  <label className="tv-ds-check">
+                    <input type="checkbox" checked={editMiddlePoint} onChange={(e) => { setEditMiddlePoint(e.target.checked); updateSelected({ showMiddlePoint: e.target.checked }); }} />
+                    Middle point
+                  </label>
+                  <label className="tv-ds-check">
+                    <input type="checkbox" checked={editExtendLeft} onChange={(e) => { setEditExtendLeft(e.target.checked); updateSelected({ extendLeft: e.target.checked }); }} />
+                    Extend left
+                  </label>
+                  <label className="tv-ds-check">
+                    <input type="checkbox" checked={editExtendRight} onChange={(e) => { setEditExtendRight(e.target.checked); updateSelected({ extendRight: e.target.checked }); }} />
+                    Extend right
+                  </label>
+                </div>
+                <div className="tv-tf-heading">TEXT</div>
+                <label className="tv-ds-more-row">
+                  <input className="tv-ds-text" type="text" value={editText} placeholder="Label text" onChange={(e) => { setEditText(e.target.value); updateSelected({ text: e.target.value }); }} />
+                </label>
+                <div className="tv-ds-more-row">
+                  <label className="tv-ds-check">
+                    Size
+                    <select className="tv-ds-width" value={editFontSize} onChange={(e) => { const v = Number(e.target.value); setEditFontSize(v); updateSelected({ fontSize: v }); }}>
+                      {[10, 11, 12, 14, 16, 20, 24].map((size) => (
+                        <option key={size} value={size}>{size}px</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="button" className={"tv-settings-btn" + (editBold ? " selected" : "")} onClick={() => { const v = !editBold; setEditBold(v); updateSelected({ bold: v }); }}><b>B</b></button>
+                  <button type="button" className={"tv-settings-btn" + (editItalic ? " selected" : "")} onClick={() => { const v = !editItalic; setEditItalic(v); updateSelected({ italic: v }); }}><i>I</i></button>
+                </div>
+                <div className="tv-tf-heading">LABELS</div>
+                <div className="tv-ds-more-row">
+                  <label className="tv-ds-check">
+                    <input type="checkbox" checked={editStats} onChange={(e) => { setEditStats(e.target.checked); updateSelected({ showStats: e.target.checked }); }} />
+                    Stats
+                  </label>
+                  <label className="tv-ds-check">
+                    <input type="checkbox" checked={editPriceLabels} onChange={(e) => { setEditPriceLabels(e.target.checked); updateSelected({ showPriceLabels: e.target.checked }); }} />
+                    Price labels
+                  </label>
+                  <label className="tv-ds-check">
+                    <input type="checkbox" checked={editShowTime} onChange={(e) => { setEditShowTime(e.target.checked); updateSelected({ showTime: e.target.checked }); }} />
+                    Time label
+                  </label>
+                </div>
+                <div className="tv-tf-heading">ACTIONS</div>
                 <div className="tv-ds-more-actions">
                   <button
                     type="button"
@@ -2279,6 +2498,13 @@ export function TradingChart({
         </div>
       </div>
       <div className="tv-mobile-bar">
+        {backHref ? (
+          <Link href={backHref} className="tv-mobile-back" aria-label="Back to Market Watchlist">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          </Link>
+        ) : null}
         <div className="tv-mobile-pill">
           <div className="tv-symbol-wrap">
             <button
@@ -2292,7 +2518,6 @@ export function TradingChart({
               aria-label="Change symbol"
             >
               <strong>{symbol || "Select"}</strong>
-              <span className="tv-mobile-caret" aria-hidden="true">▾</span>
             </button>
             {pickerOpen ? (
               <div className="tv-symbol-pop">
@@ -2362,38 +2587,60 @@ export function TradingChart({
             className="tv-mobile-tf"
             onClick={() => {
               setDrawToolbarOpen(false);
+              setPickerOpen(false);
               setMenuOpen((current) => (current === "interval" ? null : "interval"));
             }}
             aria-label="Change timeframe"
+            aria-expanded={menuOpen === "interval"}
           >
             {intervalLabel}
             <span className="tv-mobile-caret" aria-hidden="true">▾</span>
           </button>
-          <span className="tv-mobile-sep" aria-hidden="true" />
           <button
             type="button"
-            className={"tv-mobile-tool" + (drawToolbarOpen ? " active" : "")}
+            className={"tv-mobile-icon" + (menuOpen === "indicators" ? " active" : "")}
             onClick={() => {
-              setMenuOpen(null);
-              setDrawToolbarOpen((open) => !open);
+              setDrawToolbarOpen(false);
+              setPickerOpen(false);
+              setMenuOpen((current) => (current === "indicators" ? null : "indicators"));
+            }}
+            aria-label="Indicators"
+            aria-expanded={menuOpen === "indicators"}
+            title="Indicators"
+          >
+            ƒx
+          </button>
+          <button
+            type="button"
+            className={"tv-mobile-icon" + (activeTool !== null || drawToolbarOpen ? " active" : "")}
+            onClick={() => {
+              setPickerOpen(false);
+              setMenuOpen((current) => (current === "draw" ? null : "draw"));
             }}
             aria-label="Drawing tools"
-            aria-expanded={drawToolbarOpen}
+            aria-expanded={menuOpen === "draw"}
             title="Drawing tools"
           >
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 20l1-5L16.5 3.5a2.1 2.1 0 013 3L8 18l-4 2z" />
               <path d="M14.5 5.5l3 3" />
             </svg>
           </button>
+          <button
+            type="button"
+            className={"tv-mobile-icon" + (menuOpen === "settings" ? " active" : "")}
+            onClick={() => {
+              setDrawToolbarOpen(false);
+              setPickerOpen(false);
+              setMenuOpen((current) => (current === "settings" ? null : "settings"));
+            }}
+            aria-label="Chart settings"
+            aria-expanded={menuOpen === "settings"}
+            title="Chart settings"
+          >
+            ⋯
+          </button>
         </div>
-        {backHref ? (
-          <Link href={backHref} className="tv-mobile-back" aria-label="Back to Market Watchlist">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M19 12H5M12 19l-7-7 7-7" />
-            </svg>
-          </Link>
-        ) : null}
       </div>
 
       <div className="tv-chart-foot">
