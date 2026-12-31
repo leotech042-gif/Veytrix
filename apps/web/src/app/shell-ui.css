@@ -454,6 +454,9 @@ body {
     overflow: hidden;
   }
 
+  /* Chart screen has no bottom nav; the chart bar fills the bottom edge. */
+  .vx-shell .vx-body.is-chart { margin-bottom: 0; }
+
   .vx-shell .vx-chart-pane.desktop-pane,
   .vx-shell .vx-room-resizer { display: none !important; }
 

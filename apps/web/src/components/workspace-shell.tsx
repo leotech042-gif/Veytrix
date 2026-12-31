@@ -212,7 +212,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 
         <div
           ref={workspaceRef}
-          className={`vx-body${showSideRoom ? " with-room" : ""}${isSettings ? " settings-fullscreen" : ""}`}
+          className={`vx-body${showSideRoom ? " with-room" : ""}${isSettings ? " settings-fullscreen" : ""}${onChart ? " is-chart" : ""}`}
         >
           {showSideRoom ? (
             <div className="vx-chart-pane desktop-pane">

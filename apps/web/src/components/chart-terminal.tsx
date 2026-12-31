@@ -370,6 +370,7 @@ export function ChartTerminal({ initialSymbol = "", initialTimeframe = "", initi
           onSymbolChange={selectSymbol}
           watchlistOpen={open}
           onToggleWatchlist={() => setWatchlistOpen(!open)}
+          backHref="/markets"
         />
       </div>
     </div>

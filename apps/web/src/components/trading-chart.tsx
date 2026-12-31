@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -253,6 +254,7 @@ export function TradingChart({
   onSymbolChange,
   watchlistOpen,
   onToggleWatchlist,
+  backHref = "",
 }: {
   instruments: MarketInstrument[];
   initialInstrument?: string;
@@ -263,6 +265,7 @@ export function TradingChart({
   onSymbolChange?: (symbol: string) => void;
   watchlistOpen?: boolean;
   onToggleWatchlist?: () => void;
+  backHref?: string;
 }) {
   const panelRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -2285,10 +2288,8 @@ export function TradingChart({
               aria-expanded={pickerOpen}
               aria-label="Change symbol"
             >
-              <span className="tv-mobile-badge" aria-hidden="true">
-                {symbol.slice(0, 2) || "VX"}
-              </span>
               <strong>{symbol || "Select"}</strong>
+              <span className="tv-mobile-caret" aria-hidden="true">▾</span>
             </button>
             {pickerOpen ? (
               <div className="tv-symbol-pop">
@@ -2362,52 +2363,26 @@ export function TradingChart({
             aria-label="Change timeframe"
           >
             {intervalLabel}
+            <span className="tv-mobile-caret" aria-hidden="true">▾</span>
           </button>
-        </div>
-        <div className="tv-mobile-tools">
-          {onToggleWatchlist ? (
-            <button
-              type="button"
-              className={"tv-mobile-tool" + (watchlistOpen ? " active" : "")}
-              onClick={onToggleWatchlist}
-              aria-label={watchlistOpen ? "Hide watchlist" : "Show watchlist"}
-            >
-              ☰
-            </button>
-          ) : null}
+          <span className="tv-mobile-sep" aria-hidden="true" />
           <button
             type="button"
             className={"tv-mobile-tool" + (menuOpen === "draw" ? " active" : "")}
             onClick={() => setMenuOpen((current) => (current === "draw" ? null : "draw"))}
             aria-label="Drawing tools"
+            title="Drawing tools"
           >
             ✏
           </button>
-          <button
-            type="button"
-            className={"tv-mobile-tool" + (menuOpen === "style" ? " active" : "")}
-            onClick={() => setMenuOpen((current) => (current === "style" ? null : "style"))}
-            aria-label="Chart style"
-          >
-            ✎
-          </button>
-          <button
-            type="button"
-            className={"tv-mobile-tool" + (menuOpen === "indicators" ? " active" : "")}
-            onClick={() => setMenuOpen((current) => (current === "indicators" ? null : "indicators"))}
-            aria-label="Indicators"
-          >
-            ƒx
-          </button>
-          <button
-            type="button"
-            className="tv-mobile-tool"
-            onClick={toggleFullScreen}
-            aria-label={fullScreen ? "Exit full screen" : "Full screen chart"}
-          >
-            {fullScreen ? "↙" : "⛶"}
-          </button>
         </div>
+        {backHref ? (
+          <Link href={backHref} className="tv-mobile-back" aria-label="Back to Market Watchlist">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          </Link>
+        ) : null}
       </div>
 
       <div className="tv-chart-foot">
